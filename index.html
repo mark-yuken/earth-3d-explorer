@@ -1,0 +1,1075 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>地球漫遊</title>
+<!-- version v11 -->
+<script>
+// Show real errors briefly. "Script error." with no details = an error inside a script from another site
+// (usually a browser extension injecting into the page); the page keeps working, so just log it.
+addEventListener('error', e => {
+  if (e.target && e.target !== window) return;                       // a failed image/resource load, not a crash
+  if (!e.filename && /^Script error\.?$/.test(e.message || '')) { console.warn('ignored opaque cross-origin error'); return; }
+  const t = document.getElementById('toast'); if (!t) return;
+  t.hidden = false; t.style.opacity = 1;
+  t.textContent = '出錯了：' + (e.message || e) + (e.filename ? '（' + e.filename.split('/').pop() + ':' + e.lineno + '）' : '');
+  clearTimeout(window.__errT); window.__errT = setTimeout(() => { t.style.opacity = 0; setTimeout(() => t.hidden = true, 400); }, 6000);
+});
+</script>
+<script>
+// Opened by double-clicking the file (file://)? Chrome can't start CesiumJS's helper workers from blob URLs
+// there (opaque "null" origin), so the globe never finishes loading. Route those tiny loader scripts through data: URLs instead.
+if (location.protocol === 'file:') {
+  const _Blob = Blob, src = new Map();
+  window.Blob = function (parts, opts) { const b = new _Blob(parts, opts); if (parts && parts.length === 1 && typeof parts[0] === 'string' && parts[0].startsWith('import "')) b.__src = parts[0]; return b; };
+  window.Blob.prototype = _Blob.prototype;
+  const _cou = URL.createObjectURL.bind(URL);
+  URL.createObjectURL = o => { const u = _cou(o); if (o && o.__src) src.set(u, 'data:text/javascript,' + encodeURIComponent(o.__src)); return u; };
+  const _W = Worker;
+  window.Worker = function (url, opts) { const k = String(url); return new _W(src.has(k) ? src.get(k) : url, opts); };
+  window.Worker.prototype = _W.prototype;
+}
+</script>
+<script>window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.147.0/Build/Cesium/';</script>
+<script src="https://cdn.jsdelivr.net/npm/cesium@1.147.0/Build/Cesium/Cesium.js" crossorigin="anonymous"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.147.0/Build/Cesium/Widgets/widgets.css">
+<style>
+:root{--glass:rgba(16,20,28,.72);--line:rgba(255,255,255,.16);--ink:#f2f4f8;--dim:#a9b2c3;--acc:#ffb020}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;background:#000;color:var(--ink);font:15px/1.45 system-ui,-apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;-webkit-user-select:none;user-select:none;touch-action:none}
+#cesium{position:fixed;inset:0}
+.cesium-viewer-bottom{bottom:4px!important;left:6px!important;right:auto}
+.panel{background:var(--glass);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:14px}
+#top{position:fixed;top:calc(10px + env(safe-area-inset-top,0px));left:calc(10px + env(safe-area-inset-left,0px));right:calc(10px + env(safe-area-inset-right,0px));display:flex;gap:8px;align-items:flex-start;pointer-events:none;z-index:5}
+#top>*{pointer-events:auto}
+#searchBox{flex:0 1 420px;padding:6px;min-width:0}
+#searchRow{display:flex;gap:6px}
+#q{flex:1;min-width:0;font-size:16px;padding:9px 12px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.35);color:var(--ink);outline:none;-webkit-user-select:text;user-select:text}
+#q:focus{border-color:var(--acc)}
+button{font:inherit;color:var(--ink);background:rgba(255,255,255,.08);border:1px solid var(--line);border-radius:10px;padding:8px 12px;cursor:pointer;min-height:40px}
+button:hover{background:rgba(255,255,255,.16)}
+button.on{background:var(--acc);color:#141414;border-color:var(--acc);font-weight:600}
+#results{list-style:none;margin:6px 0 0;padding:0;max-height:40vh;overflow:auto}
+#results li{padding:8px 10px;border-radius:8px;cursor:pointer}
+#results li:hover{background:rgba(255,255,255,.12)}
+#chips{display:flex;gap:6px;margin-top:6px;overflow-x:auto;scrollbar-width:none}
+#chips button{white-space:nowrap;min-height:34px;padding:5px 10px;font-size:14px}
+#gear{margin-left:auto;width:44px;height:44px;padding:0;font-size:20px}
+#modes{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(30px + env(safe-area-inset-bottom,0px));display:flex;gap:4px;padding:5px;z-index:5}
+#modes button{min-width:72px}
+#hint{position:fixed;left:calc(10px + env(safe-area-inset-left,0px));bottom:calc(84px + env(safe-area-inset-bottom,0px));padding:10px 12px;font-size:13px;color:var(--dim);max-width:400px;z-index:4}
+#obtns{position:fixed;right:calc(10px + env(safe-area-inset-right,0px));top:50%;transform:translateY(-50%);display:grid;grid-template-columns:48px 34px 48px;gap:6px;padding:8px;align-items:center;z-index:5}
+#obtns span{text-align:center;font-size:12px;color:var(--dim)}
+#obtns button{width:48px;height:48px;min-height:0;padding:0;font-size:20px;touch-action:none}
+#hint b{color:var(--ink);font-weight:600}
+#joy{position:fixed;left:calc(24px + env(safe-area-inset-left,0px));bottom:calc(96px + env(safe-area-inset-bottom,0px));width:130px;height:130px;border-radius:50%;background:rgba(255,255,255,.10);border:2px solid rgba(255,255,255,.35);z-index:6;touch-action:none}
+#knob{position:absolute;left:40px;top:40px;width:50px;height:50px;border-radius:50%;background:rgba(255,255,255,.75)}
+#vbtns{position:fixed;right:calc(22px + env(safe-area-inset-right,0px));bottom:calc(110px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:10px;z-index:6}
+#vbtns button{width:60px;height:60px;border-radius:50%;font-size:18px;background:rgba(16,20,28,.6)}
+#toast{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);padding:12px 16px;max-width:min(90vw,440px);text-align:center;z-index:9;transition:opacity .4s}
+#settings{position:fixed;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.5);z-index:10;padding:16px}
+#settings .panel{width:min(560px,100%);max-height:90vh;overflow:auto;padding:18px 20px}
+#settings h2{margin:0 0 6px;font-size:20px}
+#settings label{display:block;margin:14px 0 4px;font-weight:600}
+#settings input[type=text]{width:100%;font-size:16px;padding:9px 10px;border-radius:9px;border:1px solid var(--line);background:rgba(0,0,0,.4);color:var(--ink);-webkit-user-select:text;user-select:text}
+#settings p,#settings li{color:var(--dim);font-size:14px;margin:4px 0}
+#settings a{color:var(--acc)}
+#settings .row{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
+#cross{position:fixed;left:50%;top:50%;width:14px;height:14px;margin:-7px;border:2px solid rgba(255,255,255,.7);border-radius:50%;z-index:3;pointer-events:none}
+@media(max-width:600px){#hint{display:none}#modes{bottom:calc(70px + env(safe-area-inset-bottom,0px))}#joy{bottom:calc(140px + env(safe-area-inset-bottom,0px))}#vbtns{bottom:calc(150px + env(safe-area-inset-bottom,0px))}#modes button{min-width:62px;padding:8px 8px}}
+</style>
+</head>
+<body>
+<div id="cesium"></div>
+<div id="cross" hidden></div>
+
+<div id="top">
+  <div id="searchBox" class="panel">
+    <form id="searchRow" autocomplete="off">
+      <input id="q" type="search" placeholder="搜尋地點：台北101、京都、Eiffel Tower…" enterkeyhint="search">
+      <button type="submit">搜尋</button>
+    </form>
+    <ul id="results"></ul>
+    <div id="chips"></div>
+  </div>
+  <button id="gear" class="panel" title="設定 / 金鑰">⚙</button>
+</div>
+
+<div id="modes" class="panel">
+  <button data-m="orbit" class="on">俯瞰</button>
+  <button data-m="walk">走路</button>
+  <button data-m="fly">飛行</button>
+</div>
+
+<div id="hint" class="panel"></div>
+<div id="joy" hidden><div id="knob"></div></div>
+<div id="obtns" class="panel">
+  <button data-o="rotL" title="向左轉（Q）">⟲</button><span>旋轉</span><button data-o="rotR" title="向右轉（E）">⟳</button>
+  <button data-o="up" title="視角放平（R）">▲</button><span>傾斜</span><button data-o="down" title="往下俯視（F）">▼</button>
+  <button data-o="zin" title="拉近（Z）">＋</button><span>縮放</span><button data-o="zout" title="拉遠（X）">－</button>
+  <button id="home" style="grid-column:1/4;width:auto;height:40px;font-size:14px" title="回正視角（H）">⌂ 回正</button>
+</div>
+<div id="vbtns" hidden><button id="bUp">▲</button><button id="bDown">▼</button></div>
+<div id="toast" class="panel">載入地球中…</div>
+
+<div id="settings" hidden>
+  <div class="panel">
+    <h2>設定</h2>
+    <label>地圖資料來源</label>
+    <div class="row" style="justify-content:flex-start;margin-top:4px">
+      <button id="srcOpen" type="button">開放資料（永久免費）</button>
+      <button id="srcGoogle" type="button">Google 真實感</button>
+    </div>
+    <p>開放資料：OpenStreetMap 建築拉高成白模型 + 衛星圖 + 地形，不用任何金鑰、沒有額度。Google 真實感：空拍重建的逼真 3D，要下面的金鑰（有免費額度）。</p>
+    <label>地面樣式（開放資料模式）</label>
+    <div class="row" style="justify-content:flex-start;margin-top:4px">
+      <button id="gModel" type="button">模型風（街區、公園、河流）</button>
+      <button id="gSat" type="button">衛星照片</button>
+    </div>
+    <label>畫質 / 效能</label>
+    <div class="row" style="justify-content:flex-start;margin-top:4px">
+      <button id="qLow" type="button">低（省電）</button>
+      <button id="qMed" type="button">中</button>
+      <button id="qHigh" type="button">高（吃 GPU）</button>
+    </div>
+    <p>低：0.75 倍解析度、30fps、只載入身邊的建築。中：1 倍解析度、30fps、建築載到約 18 公里遠。高：1.5 倍解析度、4x 抗鋸齒、60fps、建築載到約 28 公里遠。畫面靜止時三種都不會重畫。</p>
+    <label for="ionTok">Cesium ion token（Google 模式用，免費、不用信用卡）</label>
+    <input id="ionTok" type="text" placeholder="eyJhbGciOi…">
+    <ol>
+      <li>到 <a href="https://ion.cesium.com/signup" target="_blank" rel="noopener">ion.cesium.com/signup</a> 註冊（Community 免費方案）</li>
+      <li>左側 Access Tokens → 複製 Default token 貼上</li>
+      <li>Asset Depot 搜尋「Google Photorealistic 3D Tiles」按 Add to my assets</li>
+    </ol>
+    <label for="gKey">Google Maps API key（Google 模式選填）</label>
+    <input id="gKey" type="text" placeholder="AIza…">
+    <p>Google Cloud Console → 啟用「Map Tiles API」→ 建立 API 金鑰。需綁帳單，但每月前 1,000 次開啟免費。</p>
+    <label for="qual">Google 模式畫質：<span id="qualV"></span>（數字越小越清楚、越吃流量）</label>
+    <input id="qual" type="range" min="4" max="40" step="2" style="width:100%">
+    <div class="row"><button id="sCancel">取消</button><button id="sSave" style="background:var(--acc);color:#141414;font-weight:600">儲存並重新載入</button></div>
+  </div>
+</div>
+
+<script>
+if (typeof Cesium === 'undefined') {
+  document.getElementById('toast').textContent = '3D 引擎（CesiumJS）沒有載入成功。這個預覽視窗不能連網，請把檔案下載下來，用 Chrome 或 Safari 打開。';
+} else {
+const C = Cesium;
+const store = {
+  get(k){ try { return localStorage.getItem(k) || ''; } catch(e){ return ''; } },
+  set(k,v){ try { v ? localStorage.setItem(k,v) : localStorage.removeItem(k); } catch(e){} }
+};
+const ionTok = store.get('earth.ion').trim();
+const gKey = store.get('earth.gkey').trim();
+const SRC = store.get('earth.src') === 'google' ? 'google' : 'open';
+const GROUNDSTYLE = store.get('earth.ground') === 'sat' ? 'sat' : 'model';
+const isTouch = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window;
+const quality = +store.get('earth.q') || (isTouch ? 20 : 12);
+const QLEVELS = {
+  //          render pixels per CSS px, MSAA, fps cap, terrain detail (lower = finer), building tiles radius
+  low:    { px: 0.75, msaa: 1, fps: 30, sse: 4,   rad: 1 },
+  medium: { px: 1.0,  msaa: 1, fps: 30, sse: 2.5, rad: 2 },
+  high:   { px: 1.5,  msaa: 4, fps: 60, sse: 2,   rad: 2 }
+};
+let QL = QLEVELS[store.get('earth.ql')] ? store.get('earth.ql') : (isTouch ? 'low' : 'medium');
+if (ionTok) C.Ion.defaultAccessToken = ionTok;
+
+const $ = s => document.querySelector(s);
+const toastEl = $('#toast'); let toastT;
+function toast(msg, ms){ toastEl.textContent = msg; toastEl.style.opacity = 1; toastEl.hidden = false; clearTimeout(toastT); if (ms) toastT = setTimeout(()=>{ toastEl.style.opacity = 0; setTimeout(()=>toastEl.hidden = true, 400); }, ms); }
+
+const viewer = new C.Viewer('cesium', {
+  baseLayer: false, baseLayerPicker: false, geocoder: false, homeButton: false, sceneModePicker: false,
+  navigationHelpButton: false, animation: false, timeline: false, fullscreenButton: false,
+  infoBox: false, selectionIndicator: false, scene3DOnly: true, msaaSamples: QLEVELS[QL].msaa,
+  requestRenderMode: true, maximumRenderTimeChange: Infinity
+});
+const scene = viewer.scene, camera = viewer.camera, ssc = scene.screenSpaceCameraController;
+// ---- performance: render only when something changes, cap resolution and frame rate ----
+// requestRenderMode: Cesium skips a frame unless the camera moved or someone called scene.requestRender().
+function applyQuality(){
+  const q = QLEVELS[QL];
+  viewer.useBrowserRecommendedResolution = false;          // we set the ratio ourselves...
+  viewer.resolutionScale = q.px / (window.devicePixelRatio || 1);   // ...so a 2x Retina screen renders at q.px, not 2x
+  viewer.targetFrameRate = q.fps;
+  scene.msaaSamples = q.msaa;
+  scene.postProcessStages.fxaa.enabled = q.msaa === 1 && QL !== 'low';
+  if (SRC === 'open') scene.globe.maximumScreenSpaceError = q.sse;
+  scene.requestRender();
+}
+applyQuality();
+const pendingPrims = [];                                  // our own primitives still compiling (need frames to finish)
+const kick = () => scene.requestRender();
+for (const ev of ['pointerdown', 'pointermove', 'wheel', 'keydown', 'keyup', 'resize']) addEventListener(ev, kick, { passive: true });
+scene.skyAtmosphere.show = true;
+scene.globe.baseColor = C.Color.fromCssColorString('#1d2a3a');
+camera.setView({ destination: C.Cartesian3.fromDegrees(121.0, 23.7, 2.2e7) });
+
+let tileset = null;
+const roadPrims = [];   // ground-draped roads: excluded from height sampling
+async function loadWorld(){
+  if (SRC === 'open') return loadOpenWorld();
+  scene.globe.show = false;
+  try {
+    tileset = await C.createGooglePhotorealistic3DTileset(
+      { key: gKey || undefined, onlyUsingWithGoogleGeocoder: true },
+      { maximumScreenSpaceError: quality }
+    );
+    scene.primitives.add(tileset);
+    tileset.loadProgress.addEventListener(kick);
+    toast('地球就緒，飛往台北…', 1800);
+    setTimeout(()=>goTo(PLACES[0]), 900);
+  } catch (e) {
+    console.error(e);
+    toast('Google 3D 圖磚載入失敗：' + (e.message || e) + '。到 ⚙ 貼 token，或切回「開放資料」。');
+  }
+}
+
+// ================= open-data world: no keys, no quotas =================
+// Terrain: AWS Terrain Tiles (Terrarium PNG: height = R*256 + G + B/256 - 32768 m)
+// Imagery: EOX Sentinel-2 cloudless 2025.  Buildings & roads: OpenFreeMap (OpenStreetMap) vector tiles.
+const TERR = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/';
+const TERR_MAX = 14, BZ = 14;
+const terrCache = new Map();
+const tc = document.createElement('canvas'); tc.width = tc.height = 256;
+const tctx = tc.getContext('2d', { willReadFrequently: true });
+function terrarium(z, x, y){
+  const k = z + '/' + x + '/' + y;
+  if (terrCache.has(k)) return terrCache.get(k);
+  const p = fetch(TERR + k + '.png').then(r => r.ok ? r.blob() : Promise.reject(r.status))
+    .then(b => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }))
+    .then(img => {
+      tctx.drawImage(img, 0, 0); const d = tctx.getImageData(0, 0, 256, 256).data;
+      const h = new Float32Array(65536);
+      for (let i = 0; i < 65536; i++) h[i] = Math.max(0, d[i*4]*256 + d[i*4+1] + d[i*4+2]/256 - 32768);
+      return h;
+    }).catch(() => null);
+  terrCache.set(k, p);
+  if (terrCache.size > 80) terrCache.delete(terrCache.keys().next().value);
+  return p;
+}
+function bilinear(h, px, py){
+  px = C.Math.clamp(px, 0, 255); py = C.Math.clamp(py, 0, 255);
+  const x0 = Math.floor(px), y0 = Math.floor(py), x1 = Math.min(255, x0+1), y1 = Math.min(255, y0+1), fx = px-x0, fy = py-y0;
+  return (h[y0*256+x0]*(1-fx) + h[y0*256+x1]*fx)*(1-fy) + (h[y1*256+x0]*(1-fx) + h[y1*256+x1]*fx)*fy;
+}
+const N = 65;
+const terrainProvider = new C.CustomHeightmapTerrainProvider({
+  width: N, height: N, tilingScheme: new C.WebMercatorTilingScheme(),
+  credit: 'Terrain: Mapzen / AWS Terrain Tiles (SRTM, GMTED2010, ETOPO1 – USGS, NOAA; EU-DEM – Copernicus)',
+  callback: () => undefined
+});
+terrainProvider.getTileDataAvailable = (x, y, l) => l <= TERR_MAX;
+terrainProvider.requestTileGeometry = (x, y, level) => terrarium(level, x, y).then(h => {
+  const buf = new Float32Array(N*N);
+  if (h) for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) buf[j*N+i] = bilinear(h, i*255/(N-1), j*255/(N-1));
+  return new C.HeightmapTerrainData({ buffer: buf, width: N, height: N, childTileMask: level < TERR_MAX ? 15 : 0 });
+});
+
+// --- tiny Mapbox Vector Tile (protobuf) decoder ---
+function pbfReader(buf){
+  let pos = 0; const len = buf.length;
+  const varint = () => { let r = 0, s = 1, b; do { b = buf[pos++]; r += (b & 127) * s; s *= 128; } while (b >= 128); return r; };
+  return {
+    get pos(){ return pos; }, set pos(v){ pos = v; }, len, varint,
+    eof: () => pos >= len,
+    tag(){ const t = varint(); return [t >> 3, t & 7]; },
+    bytes(){ const l = varint(); const s = buf.subarray(pos, pos + l); pos += l; return s; },
+    skip(w){ if (w === 0) varint(); else if (w === 1) pos += 8; else if (w === 2) pos += varint(); else if (w === 5) pos += 4; },
+    f32(){ const v = new DataView(buf.buffer, buf.byteOffset + pos, 4).getFloat32(0, true); pos += 4; return v; },
+    f64(){ const v = new DataView(buf.buffer, buf.byteOffset + pos, 8).getFloat64(0, true); pos += 8; return v; }
+  };
+}
+const zz = n => (n >>> 1) ^ -(n & 1);
+const td = new TextDecoder();
+function decodeMVT(u8, wanted){
+  const out = {}; const r = pbfReader(u8);
+  while (!r.eof()) {
+    const [f, w] = r.tag();
+    if (f !== 3) { r.skip(w); continue; }
+    const L = pbfReader(r.bytes()); let name = '', extent = 4096; const keys = [], vals = [], feats = [];
+    while (!L.eof()) {
+      const [lf, lw] = L.tag();
+      if (lf === 1) name = td.decode(L.bytes());
+      else if (lf === 2) feats.push(L.bytes());
+      else if (lf === 3) keys.push(td.decode(L.bytes()));
+      else if (lf === 4) { const V = pbfReader(L.bytes()); let v = null;
+        while (!V.eof()) { const [vf, vw] = V.tag();
+          if (vf === 1) v = td.decode(V.bytes()); else if (vf === 2) v = V.f32(); else if (vf === 3) v = V.f64();
+          else if (vf === 4 || vf === 5) v = V.varint(); else if (vf === 6) v = zz(V.varint()); else if (vf === 7) v = !!V.varint(); else V.skip(vw); }
+        vals.push(v); }
+      else if (lf === 5) extent = L.varint();
+      else L.skip(lw);
+    }
+    if (!wanted.includes(name)) continue;
+    out[name] = feats.map(fb => {
+      const F = pbfReader(fb); const props = {}; let type = 0, geom = [];
+      while (!F.eof()) { const [ff, fw] = F.tag();
+        if (ff === 2) { const T = pbfReader(F.bytes()); while (!T.eof()) { const k = T.varint(), v = T.varint(); props[keys[k]] = vals[v]; } }
+        else if (ff === 3) type = F.varint();
+        else if (ff === 4) { const G = pbfReader(F.bytes()); while (!G.eof()) geom.push(G.varint()); }
+        else F.skip(fw); }
+      // geometry commands -> rings / lines in tile units
+      const parts = []; let cur = null, x = 0, y = 0, i = 0;
+      while (i < geom.length) { const cmd = geom[i] & 7, cnt = geom[i] >> 3; i++;
+        if (cmd === 1 || cmd === 2) for (let c = 0; c < cnt; c++) { x += zz(geom[i++]); y += zz(geom[i++]);
+          if (cmd === 1) { cur = []; parts.push(cur); } cur.push([x, y]); } }
+      return { props, type, parts, extent };
+    });
+  }
+  return out;
+}
+const ringArea = ring => { let a = 0; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) a += (ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1]); return a / 2; };
+
+// --- building / road tiles around the viewer ---
+let OFM = null;
+const bTiles = new Map(); let loading = 0;
+const ROADW = { motorway:14, trunk:12, primary:10, secondary:8, tertiary:7, minor:5, service:3.5, track:2.5, path:2, rail:2.2, transit:2.2 };
+function tileLonLat(z, tx, ty, px, py, ext){
+  const n = 2 ** z, wx = (tx + px/ext)/n, wy = (ty + py/ext)/n;
+  return [wx*360 - 180, Math.atan(Math.sinh(Math.PI*(1 - 2*wy))) * 180/Math.PI];
+}
+function hash(a, b){ let s = (a * 73856093) ^ (b * 19349663); s = (s ^ (s >>> 13)) * 1274126177; return ((s ^ (s >>> 16)) >>> 0) / 4294967296; }
+// ---- building look: our own wall + roof meshes so walls get colour, roofs differ, and windows are drawn per floor ----
+const B_VS = `
+in vec3 position3DHigh;
+in vec3 position3DLow;
+in vec3 normal;
+in vec2 st;
+in vec4 bcolor;
+in float batchId;
+out vec3 v_normalEC;
+out vec2 v_st;
+out vec4 v_color;
+void main() {
+  vec4 p = czm_computePosition();
+  v_normalEC = czm_normal * normal;
+  v_st = st;
+  v_color = bcolor;
+  gl_Position = czm_modelViewProjectionRelativeToEye * p;
+}`;
+const B_FS = `
+in vec3 v_normalEC;
+in vec2 v_st;
+in vec4 v_color;
+void main() {
+  vec3 n = normalize(v_normalEC);
+  float diff = max(dot(n, normalize(czm_lightDirectionEC)), 0.0);
+  vec3 col = v_color.rgb;
+  if (v_st.y > -0.5) {                       // wall (roofs carry st = -1)
+    vec2 w = vec2(v_st.x / 3.2, v_st.y / 3.4);   // ~3.2 m bays, ~3.4 m floors
+    vec2 f = fract(w);
+    vec2 fw = fwidth(w);
+    float near = 1.0 - smoothstep(0.2, 0.55, max(fw.x, fw.y));   // fade the pattern out far away (no shimmering)
+    float win = step(0.2, f.x) * step(f.x, 0.8) * step(0.3, f.y) * step(f.y, 0.82) * step(0.9, w.y);
+    vec3 glass = mix(vec3(0.13, 0.17, 0.22), vec3(0.42, 0.52, 0.62), 0.3 + 0.4 * clamp(n.y + 0.5, 0.0, 1.0));
+    col = mix(col, glass, win * near * 0.9);
+    col = mix(col, col * 0.86, (1.0 - near) * 0.35 * step(0.9, w.y));
+    col *= mix(0.72, 1.0, smoothstep(0.0, 5.0, v_st.y));             // darker where walls meet the street
+  }
+  out_FragColor = vec4(col * (0.5 + 0.62 * diff), 1.0);
+}`;
+const bAppearance = new C.Appearance({
+  vertexShaderSource: B_VS, fragmentShaderSource: B_FS, translucent: false,
+  renderState: C.Appearance.getDefaultRenderState(false, false)
+});
+const WALLS = ['#ddd6c8','#d6cfc0','#cbc5ba','#c2bbae','#d8ccb4','#bcb7b0','#cbc1ae','#e3ddd1','#b0a493','#c4a98d','#b98d70','#d9d2c9'];
+const TOWERS = ['#9fb4c5','#8fa4b6','#b3c0ca','#c7cdd2','#a7b5ae'];
+const ROOFS = ['#8a8d92','#9b9a95','#7b7e83','#a59e93','#6f7378','#93887c'];
+const rgb = (hex) => { const c = C.Color.fromCssColorString(hex) || C.Color.LIGHTGRAY; return [c.red*255|0, c.green*255|0, c.blue*255|0]; };
+const WALLS_C = WALLS.map(rgb), TOWERS_C = TOWERS.map(rgb), ROOFS_C = ROOFS.map(rgb);
+
+// ---- ground look (model-style base drawn from OpenStreetMap land use) ----
+const GROUND = { base:'#dcd7cb', residential:'#d8d2c5', commercial:'#dcd1c6', retail:'#dcd1c6', industrial:'#d1cdc6', railway:'#cfc9c0',
+  school:'#e4dac3', university:'#e4dac3', college:'#e4dac3', kindergarten:'#e4dac3', hospital:'#e7d5d1', cemetery:'#c4d1b4',
+  military:'#d3cebe', stadium:'#b5d39b', pitch:'#a7cf8c', playground:'#c3dca6', track:'#c9a58a', garages:'#cfcac3', quarry:'#cdc7bd',
+  grass:'#a9cc8c', meadow:'#b6d498', wood:'#6c9b5b', forest:'#6c9b5b', farmland:'#d6d9a5', sand:'#eadfb4', beach:'#eadfb4',
+  wetland:'#a0c1a7', ice:'#f1f5f7', rock:'#c9c5be', park:'#9ec982', water:'#6ea8d3' };
+const GROUNDC = {}; for (const k in GROUND) GROUNDC[k] = C.Color.fromCssColorString(GROUND[k]);
+const WATERWAYW = { river: 14, canal: 9, stream: 3, ditch: 1.5, drain: 1.5 };
+
+function ringsToPolys(parts){
+  const polys = []; let poly = null;
+  for (const ring of parts) {
+    if (ring.length < 3) continue;
+    const a = ringArea(ring); if (Math.abs(a) < 2) continue;
+    if (a > 0) { poly = { outer: ring, holes: [] }; polys.push(poly); } else if (poly) poly.holes.push(ring);
+  }
+  return polys;
+}
+// ---- Overture Maps buildings: a 180 GB PMTiles archive on S3, read piece by piece with HTTP range requests ----
+// PMTiles = one big file; a small index ("directory") says at which byte each map tile starts, so we only download what we look at.
+const OV_BUCKET = 'https://overturemaps-extras-us-west-2.s3.amazonaws.com/';
+let OV = null, ovReady = null;   // { url, root, dataOff, leafOff, comp }
+async function gunzip(u8){ return new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()); }
+async function range(url, off, len){
+  const r = await fetch(url, { headers: { Range: `bytes=${off}-${off + len - 1}` } });
+  if (!r.ok) throw new Error('range ' + r.status);
+  return new Uint8Array(await r.arrayBuffer());
+}
+const u64 = (dv, o) => dv.getUint32(o, true) + dv.getUint32(o + 4, true) * 4294967296;
+function readDir(u8){
+  let pos = 0;
+  const v = () => { let r = 0, s = 1, b; do { b = u8[pos++]; r += (b & 127) * s; s *= 128; } while (b >= 128); return r; };
+  const n = v(), ids = new Array(n), runs = new Array(n), lens = new Array(n), offs = new Array(n);
+  let last = 0; for (let i = 0; i < n; i++) { last += v(); ids[i] = last; }
+  for (let i = 0; i < n; i++) runs[i] = v();
+  for (let i = 0; i < n; i++) lens[i] = v();
+  for (let i = 0; i < n; i++) { const o = v(); offs[i] = (o === 0 && i > 0) ? offs[i-1] + lens[i-1] : o - 1; }
+  return { ids, runs, lens, offs };
+}
+function zxyToId(z, x, y){
+  let acc = 0; for (let i = 0; i < z; i++) acc += 4 ** i;
+  const n = 2 ** z; let d = 0, rx, ry, t;
+  for (let s = n / 2; s >= 1; s /= 2) {
+    rx = (x & s) > 0 ? 1 : 0; ry = (y & s) > 0 ? 1 : 0;
+    d += s * s * ((3 * rx) ^ ry);
+    if (ry === 0) { if (rx === 1) { x = s - 1 - x; y = s - 1 - y; } t = x; x = y; y = t; }
+  }
+  return acc + d;
+}
+const dirCache = new Map();
+async function ovInit(){
+  let release = '2026-11-18.0';
+  try {   // pick the newest release so the link keeps working when old releases are removed
+    const xml = await (await fetch(OV_BUCKET + '?list-type=2&prefix=tiles/&delimiter=/')).text();
+    const rel = [...xml.matchAll(/<Prefix>tiles\/(\d{4}-\d{2}-\d{2}\.\d+)\/<\/Prefix>/g)].map(m => m[1]).sort();
+    if (rel.length) release = rel[rel.length - 1];
+  } catch (_) {}
+  const url = OV_BUCKET + 'tiles/' + release + '/buildings.pmtiles';
+  const head = await range(url, 0, 16384);
+  const dv = new DataView(head.buffer);
+  const rootOff = u64(dv, 8), rootLen = u64(dv, 16);
+  const comp = head[97];
+  let rootBytes = head.subarray(rootOff, rootOff + rootLen);
+  if (comp === 2) rootBytes = await gunzip(rootBytes);
+  OV = { url, root: readDir(rootBytes), leafOff: u64(dv, 40), dataOff: u64(dv, 56), comp, tcomp: head[98] };
+}
+function findEntry(dir, id){
+  let lo = 0, hi = dir.ids.length - 1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (dir.ids[m] < id) lo = m + 1; else if (dir.ids[m] > id) hi = m - 1; else return m; }
+  return hi;   // entry just before
+}
+async function ovTile(z, x, y){
+  if (ovReady) await ovReady.catch(() => {});
+  if (!OV) return null;
+  const id = zxyToId(z, x, y); let dir = OV.root;
+  for (let depth = 0; depth < 4; depth++) {
+    const i = findEntry(dir, id); if (i < 0) return null;
+    if (dir.runs[i] === 0) {   // points to a leaf directory
+      const k = OV.leafOff + dir.offs[i];
+      let d = dirCache.get(k);
+      if (!d) { d = range(OV.url, k, dir.lens[i]).then(b => OV.comp === 2 ? gunzip(b) : b).then(readDir); dirCache.set(k, d); if (dirCache.size > 200) dirCache.delete(dirCache.keys().next().value); }
+      dir = await d; continue;
+    }
+    if (id >= dir.ids[i] + dir.runs[i] || id < dir.ids[i]) return null;
+    let b = await range(OV.url, OV.dataOff + dir.offs[i], dir.lens[i]);
+    if (OV.tcomp === 2) b = await gunzip(b);
+    return b;
+  }
+  return null;
+}
+
+async function loadBTile(x, y, z = BZ){
+  const key = z + '/' + x + '/' + y; const rec = { prims: [] }; bTiles.set(key, rec); loading++;
+  try {
+    const [buf, h, ov] = await Promise.all([
+      fetch(OFM.replace('{z}', z).replace('{x}', x).replace('{y}', y)).then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status)).catch(e => { console.warn('openfreemap', e); return null; }),
+      terrarium(z, x, y),
+      ovTile(z, x, y).catch(e => { console.warn('overture', e); return null; })
+    ]);
+    if (rec.dead) return;
+    if (!buf && !ov) throw new Error('no data');
+    const L = buf ? decodeMVT(new Uint8Array(buf), ['building', 'transportation', 'landuse', 'landcover', 'park', 'water', 'waterway']) : {};
+    // Buildings: prefer Overture (OpenStreetMap + Microsoft / Google / East-Asia AI-detected footprints); fall back to OpenStreetMap only
+    let blds = null;
+    if (ov) {
+      const O = decodeMVT(ov, ['building', 'building_part']);
+      blds = [...(O.building || []).filter(f => !f.props.has_parts), ...(O.building_part || [])].filter(f => !f.props.is_underground);
+      if (!blds.length) blds = null;
+    }
+    const mPerUnit = 40075016 * Math.cos(C.Math.toRadians(tileLonLat(z, x, y + 0.5, 0, 0, 1)[1])) / 2 ** z;
+    const ground = (px, py, ext) => h ? bilinear(h, px/ext*256, py/ext*256) : 0;
+    const ll = (px, py, ext) => tileLonLat(z, x, y, px, py, ext);
+    const addGround = (prim) => { scene.groundPrimitives.add(prim); rec.prims.push([prim, true]); roadPrims.push(prim); pendingPrims.push(prim); scene.requestRender(); };
+    const fillPrim = (inst) => inst.length && addGround(new C.GroundPrimitive({ geometryInstances: inst, appearance: new C.PerInstanceColorAppearance({ flat: true, translucent: false }), allowPicking: false, classificationType: C.ClassificationType.TERRAIN }));
+    const polyInst = (f, color) => ringsToPolys(f.parts).map(p => new C.GeometryInstance({
+      geometry: new C.PolygonGeometry({
+        polygonHierarchy: new C.PolygonHierarchy(C.Cartesian3.fromDegreesArray(p.outer.flatMap(([px, py]) => ll(px, py, f.extent))),
+          p.holes.map(hr => new C.PolygonHierarchy(C.Cartesian3.fromDegreesArray(hr.flatMap(([px, py]) => ll(px, py, f.extent)))))),
+        vertexFormat: C.PerInstanceColorAppearance.FLAT_VERTEX_FORMAT
+      }),
+      attributes: { color: C.ColorGeometryInstanceAttribute.fromColor(color) }
+    }));
+
+    // ---------- ground: base -> land use -> parks / land cover -> water ----------
+    if (GROUNDSTYLE === 'model') {
+      const w = C.Math.toRadians, [w0, n0] = ll(0, 0, 1), [e0, s0] = ll(1, 1, 1);
+      const layer1 = [new C.GeometryInstance({ geometry: new C.RectangleGeometry({ rectangle: C.Rectangle.fromDegrees(w0, s0, e0, n0), vertexFormat: C.PerInstanceColorAppearance.FLAT_VERTEX_FORMAT }),
+        attributes: { color: C.ColorGeometryInstanceAttribute.fromColor(GROUNDC.base) } })];
+      for (const f of (L.landuse || [])) { const c = GROUNDC[f.props.class]; if (c && f.type === 3) layer1.push(...polyInst(f, c)); }
+      fillPrim(layer1);
+      const layer2 = [];
+      for (const f of (L.landcover || [])) { const c = GROUNDC[f.props.class] || GROUNDC[f.props.subclass]; if (c && f.type === 3) layer2.push(...polyInst(f, c)); }
+      for (const f of (L.park || [])) if (f.type === 3) layer2.push(...polyInst(f, GROUNDC.park));
+      fillPrim(layer2);
+    }
+    const layer3 = [];
+    for (const f of (L.water || [])) if (f.type === 3) layer3.push(...polyInst(f, GROUNDC.water));
+    fillPrim(layer3);
+
+    // ---------- lines: rivers, roads, rail ----------
+    const lineInst = [];
+    const addLine = (f, w, col) => { for (const line of f.parts) if (line.length >= 2) lineInst.push(new C.GeometryInstance({
+      geometry: new C.GroundPolylineGeometry({ positions: C.Cartesian3.fromDegreesArray(line.flatMap(([px, py]) => ll(px, py, f.extent))), width: w }),
+      attributes: { color: C.ColorGeometryInstanceAttribute.fromColor(col) } })); };
+    for (const f of (L.waterway || [])) { const w = WATERWAYW[f.props.class]; if (w && f.type === 2 && f.props.brunnel !== 'tunnel') addLine(f, w, GROUNDC.water); }
+    for (const f of (L.transportation || [])) {
+      if (f.type !== 2 || f.props.brunnel === 'tunnel') continue;
+      const w = ROADW[f.props.class]; if (!w) continue;
+      const cls = f.props.class;
+      const col = cls === 'rail' || cls === 'transit' ? C.Color.fromCssColorString('#6e5f52')
+        : cls === 'path' || cls === 'track' ? C.Color.fromCssColorString('#cbb894')
+        : cls === 'motorway' || cls === 'trunk' ? C.Color.fromCssColorString('#4b4e55') : C.Color.fromCssColorString('#5b5e64');
+      addLine(f, w, col);
+    }
+    if (lineInst.length) addGround(new C.GroundPolylinePrimitive({ geometryInstances: lineInst, appearance: new C.PolylineColorAppearance(), allowPicking: false }));
+
+    // ---------- buildings: one mesh per tile ----------
+    const pos = [], nor = [], st = [], colr = [], idx = [];
+    const up = new C.Cartesian3(), e = new C.Cartesian3(), nrm = new C.Cartesian3();
+    const vert = (p, n, u, v, c) => { pos.push(p.x, p.y, p.z); nor.push(n.x, n.y, n.z); st.push(u, v); colr.push(c[0], c[1], c[2], 255); return pos.length / 3 - 1; };
+    for (const f of (blds || L.building || [])) {
+      if (f.type !== 3 || f.props.hide_3d) continue;
+      const pr = f.props, polys = ringsToPolys(f.parts);
+      if (!polys.length) continue;
+      let top = +pr.render_height || +pr.height || (+pr.num_floors ? +pr.num_floors * 3.3 : 0);
+      if (!top) {   // no height recorded (most AI-detected footprints): estimate from footprint size
+        const area = Math.abs(ringArea(polys[0].outer)) * (mPerUnit / f.extent) ** 2, rr = hash(polys[0].outer[0][0] + 7, polys[0].outer[0][1] + x);
+        top = area < 90 ? 4 + rr * 3 : area < 250 ? 6 + rr * 9 : area < 1500 ? 10 + rr * rr * 60 : area < 6000 ? 8 + rr * 14 : 9;
+      }
+      top = Math.max(3, top);
+      const bot = +pr.render_min_height || +pr.min_height || (+pr.min_floor ? +pr.min_floor * 3.3 : 0);
+      if (bot >= top) continue;
+      for (const p of polys) {
+        let base = Infinity;
+        for (const [px, py] of p.outer) base = Math.min(base, ground(px, py, f.extent));
+        const r = hash(p.outer[0][0] + x * 4096, p.outer[0][1] + y * 4096), r2 = hash(p.outer[0][1] + y * 7919, p.outer[0][0] + 17);
+        const ownS = pr.colour || pr.facade_color, own = ownS && C.Color.fromCssColorString(String(ownS));
+        const ownR = pr.roof_color && C.Color.fromCssColorString(String(pr.roof_color));
+        const soft = (c) => { const g = (c.red + c.green + c.blue) / 3; return [0, 1, 2].map(i => ((([c.red, c.green, c.blue][i]) * 0.65 + g * 0.35) * 0.92 + 0.06) * 255 | 0); };   // tame neon tags
+        const wallC = own ? soft(own)
+          : (top > 45 ? TOWERS_C : WALLS_C)[Math.floor(r * (top > 45 ? TOWERS_C.length : WALLS_C.length))];
+        const roofC = ownR ? soft(ownR) : ROOFS_C[Math.floor(r2 * ROOFS_C.length)];
+        const zb = base + (bot > 0 ? bot : -3), zt = base + top;
+        const rings = [p.outer, ...p.holes];
+        // walls
+        for (const ring of rings) {
+          const lo = ring.map(([px, py]) => { const [lon, lat] = ll(px, py, f.extent); return C.Cartesian3.fromDegrees(lon, lat, zb); });
+          const hi = ring.map(([px, py]) => { const [lon, lat] = ll(px, py, f.extent); return C.Cartesian3.fromDegrees(lon, lat, zt); });
+          C.Ellipsoid.WGS84.geodeticSurfaceNormal(lo[0], up);
+          let acc = 0;
+          for (let i = 0; i < ring.length; i++) {
+            const j = (i + 1) % ring.length;
+            C.Cartesian3.subtract(lo[j], lo[i], e);
+            const len = C.Cartesian3.magnitude(e); if (len < 0.05) continue;
+            C.Cartesian3.normalize(C.Cartesian3.cross(e, up, nrm), nrm);
+            const a = vert(lo[i], nrm, acc, zb - base, wallC), b = vert(lo[j], nrm, acc + len, zb - base, wallC),
+                  c = vert(hi[j], nrm, acc + len, top, wallC), d = vert(hi[i], nrm, acc, top, wallC);
+            idx.push(a, b, c, a, c, d);
+            acc += len;
+          }
+        }
+        // roof
+        const flat = [], holes = [];
+        for (const ring of rings) { if (flat.length) holes.push(flat.length); for (const [px, py] of ring) flat.push(new C.Cartesian2(px, -py)); }
+        const tri = C.PolygonPipeline.triangulate(flat, holes);
+        if (tri && tri.length) {
+          const first = pos.length / 3;
+          for (const r of rings) for (const [px, py] of r) { const [lon, lat] = ll(px, py, f.extent); vert(C.Cartesian3.fromDegrees(lon, lat, zt), up, -1, -1, roofC); }
+          for (const t of tri) idx.push(first + t);
+        }
+      }
+    }
+    if (idx.length && !rec.dead) {
+      const geometry = new C.Geometry({
+        attributes: {
+          position: new C.GeometryAttribute({ componentDatatype: C.ComponentDatatype.DOUBLE, componentsPerAttribute: 3, values: new Float64Array(pos) }),
+          normal: new C.GeometryAttribute({ componentDatatype: C.ComponentDatatype.FLOAT, componentsPerAttribute: 3, values: new Float32Array(nor) }),
+          st: new C.GeometryAttribute({ componentDatatype: C.ComponentDatatype.FLOAT, componentsPerAttribute: 2, values: new Float32Array(st) }),
+          bcolor: new C.GeometryAttribute({ componentDatatype: C.ComponentDatatype.UNSIGNED_BYTE, componentsPerAttribute: 4, normalize: true, values: new Uint8Array(colr) })
+        },
+        indices: C.IndexDatatype.createTypedArray(pos.length / 3, idx),
+        primitiveType: C.PrimitiveType.TRIANGLES,
+        boundingSphere: C.BoundingSphere.fromVertices(pos)
+      });
+      const bp = scene.primitives.add(new C.Primitive({ geometryInstances: new C.GeometryInstance({ geometry }), appearance: bAppearance,
+        asynchronous: false, compressVertices: false, allowPicking: true, releaseGeometryInstances: true }));
+      rec.prims.push([bp, false]); pendingPrims.push(bp); scene.requestRender();
+    }
+  } catch (e) { console.warn('tile', key, e); rec.failed = Date.now(); }
+  finally { loading--; }
+}
+
+function dropBTile(key){
+  const rec = bTiles.get(key); if (!rec) return; rec.dead = true;
+  for (const [p, ground] of rec.prims) { if (ground) { scene.groundPrimitives.remove(p); const i = roadPrims.indexOf(p); if (i >= 0) roadPrims.splice(i, 1); } else scene.primitives.remove(p); }
+  bTiles.delete(key);
+  scene.requestRender();
+}
+const FAR = { low: { n: 0, km: 0 }, medium: { n: 10, km: 18 }, high: { n: 20, km: 28 } };
+function lonLatToTile(lonDeg, latRad, z){
+  const n = 2 ** z;
+  return [Math.floor((lonDeg + 180) / 360 * n), Math.floor((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2 * n)];
+}
+function updateBTiles(){
+  if (!OFM) return;
+  let focus = camera.positionCartographic;
+  const gh = scene.globe.getHeight(focus) || 0, agl = focus.height - gh;
+  const W = scene.canvas.clientWidth, H = scene.canvas.clientHeight;
+  if (mode === 'orbit') {
+    const c = scene.globe.pick(camera.getPickRay(new C.Cartesian2(W/2, H/2)), scene);
+    if (c) focus = C.Cartographic.fromCartesian(c);
+  }
+  const want = new Map();   // key -> [z, x, y, priority]
+  if (agl < 7000) {
+    // 1) close by: full detail (zoom 14 tiles, ~2 km each) in a square around you
+    const [cx, cy] = lonLatToTile(C.Math.toDegrees(focus.longitude), focus.latitude, BZ);
+    const R0 = QLEVELS[QL].rad, near = new Set();
+    for (let dy = -R0; dy <= R0; dy++) for (let dx = -R0; dx <= R0; dx++) {
+      near.add((cx+dx) + '/' + (cy+dy));
+      want.set(BZ + '/' + (cx+dx) + '/' + (cy+dy), [BZ, cx+dx, cy+dy, dx*dx + dy*dy]);
+    }
+    // 2) further out, only where you are actually looking: bigger zoom-13 tiles (~4 km) under points of the screen
+    const far = FAR[QL], cam = camera.positionWC, seen = new Map();
+    if (far.n) for (const fy of [0.9, 0.75, 0.62, 0.52, 0.45, 0.4]) for (const fx of [0.1, 0.3, 0.5, 0.7, 0.9]) {
+      const g = scene.globe.pick(camera.getPickRay(new C.Cartesian2(W * fx, H * fy)), scene);
+      if (!g) continue;
+      const d = C.Cartesian3.distance(cam, g); if (d > far.km * 1000) continue;
+      const gc = C.Cartographic.fromCartesian(g);
+      const [x13, y13] = lonLatToTile(C.Math.toDegrees(gc.longitude), gc.latitude, BZ - 1);
+      const k = x13 + '/' + y13; if (!seen.has(k) || seen.get(k)[2] > d) seen.set(k, [x13, y13, d]);
+    }
+    let budget = far.n;
+    for (const [x13, y13, d] of [...seen.values()].sort((a, b) => a[2] - b[2])) {
+      if (budget <= 0) break;
+      const kids = [[2*x13, 2*y13], [2*x13+1, 2*y13], [2*x13, 2*y13+1], [2*x13+1, 2*y13+1]];
+      const inNear = kids.filter(([x, y]) => near.has(x + '/' + y)).length;
+      if (inNear === 4) continue;
+      if (inNear === 0) want.set((BZ-1) + '/' + x13 + '/' + y13, [BZ - 1, x13, y13, 100 + d / 1000]);   // no overlap: one coarse tile
+      else for (const [x, y] of kids) if (!near.has(x + '/' + y)) want.set(BZ + '/' + x + '/' + y, [BZ, x, y, 100 + d / 1000]);   // partly overlaps: fill the gaps at full detail
+      budget--;
+    }
+    for (const [k, [z, x, y]] of [...want].sort((a, b) => a[1][3] - b[1][3])) {
+      const rec = bTiles.get(k);
+      if (rec && rec.failed && Date.now() - rec.failed > 60000) dropBTile(k);
+      if (!bTiles.has(k) && loading < 3) loadBTile(x, y, z);
+    }
+  }
+  for (const k of [...bTiles.keys()]) if (!want.has(k)) dropBTile(k);
+}
+async function loadOpenWorld(){
+  scene.globe.show = true;
+  scene.globe.depthTestAgainstTerrain = true;
+  scene.globe.maximumScreenSpaceError = QLEVELS[QL].sse;
+  scene.terrainProvider = terrainProvider;
+  viewer.imageryLayers.add(C.ImageryLayer.fromProviderAsync(Promise.resolve(new C.UrlTemplateImageryProvider({
+    url: 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g/{z}/{y}/{x}.jpg',
+    tilingScheme: new C.WebMercatorTilingScheme(), maximumLevel: 14,
+    credit: 'Sentinel-2 cloudless – https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2025)'
+  }))));
+  viewer.creditDisplay.addStaticCredit(new C.Credit('<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" target="_blank">OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> · Buildings © <a href="https://overturemaps.org" target="_blank">Overture Maps Foundation</a>', true));
+  // soft "studio" light from the north-east, always relative to where you are
+  const sun = new C.DirectionalLight({ direction: new C.Cartesian3(1, 0, 0), intensity: 2.2 });
+  scene.light = sun;
+  scene.preRender.addEventListener(() => {
+    const m = C.Transforms.eastNorthUpToFixedFrame(camera.positionWC);
+    const d = C.Matrix4.multiplyByPointAsVector(m, new C.Cartesian3(-0.45, -0.35, -0.82), new C.Cartesian3());
+    C.Cartesian3.normalize(d, sun.direction);
+  });
+  ovReady = ovInit(); ovReady.catch(e => console.warn('overture init', e));
+  try { OFM = (await (await fetch('https://tiles.openfreemap.org/planet')).json()).tiles[0]; }
+  catch (e) { toast('建築資料（OpenFreeMap）連不上，先只顯示地形。', 4000); }
+  setInterval(updateBTiles, 500);
+  toast('地球就緒，飛往台北…', 1800);
+  setTimeout(()=>goTo(PLACES[0]), 900);
+}
+
+// ---------- places & search ----------
+const PLACES = [
+  { n:'台北101', lon:121.5645, lat:25.0340, h:250, r:1400 },
+  { n:'象山', lon:121.5765, lat:25.0274, h:150, r:900 },
+  { n:'淡水河口', lon:121.4106, lat:25.1690, h:20, r:2500 },
+  { n:'東京', lon:139.7671, lat:35.6812, h:30, r:2000 },
+  { n:'紐約', lon:-74.0060, lat:40.7085, h:150, r:2500 },
+  { n:'巴黎', lon:2.2945, lat:48.8584, h:150, r:1500 },
+  { n:'大峽谷', lon:-112.1129, lat:36.1069, h:2100, r:6000 },
+  { n:'富士山', lon:138.7274, lat:35.3606, h:3200, r:9000 }
+];
+$('#chips').innerHTML = PLACES.map((p,i)=>`<button data-i="${i}">${p.n}</button>`).join('');
+$('#chips').addEventListener('click', e => { const b = e.target.closest('button'); if (b) goTo(PLACES[+b.dataset.i]); });
+
+function goTo(p){
+  setMode('orbit');
+  const center = C.Cartesian3.fromDegrees(p.lon, p.lat, p.h || 0);
+  camera.flyToBoundingSphere(new C.BoundingSphere(center, 10), {
+    offset: new C.HeadingPitchRange(C.Math.toRadians(25), C.Math.toRadians(-28), p.r || 1500),
+    duration: 3.5
+  });
+}
+
+let ionGeo = null;
+const geoCache = new Map();
+async function geocode(q){
+  if (SRC === 'google') return (await (ionGeo = ionGeo || new C.IonGeocoderService({ scene, geocodeProviderType: C.IonGeocodeProviderType.GOOGLE })).geocode(q)).map(r => {
+    const d = r.destination; let carto, rr = 1500;
+    if (d instanceof C.Rectangle) { carto = C.Rectangle.center(d); rr = Math.max(d.width, d.height) * 6378137 * 1.3; }
+    else carto = C.Cartographic.fromCartesian(d);
+    return { name: r.displayName, lon: C.Math.toDegrees(carto.longitude), lat: C.Math.toDegrees(carto.latitude), r: rr };
+  });
+  // OpenStreetMap Nominatim: free, one request per search (no autocomplete), results cached
+  if (geoCache.has(q)) return geoCache.get(q);
+  const url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=zh-TW,zh,en&q=' + encodeURIComponent(q);
+  const js = await (await fetch(url)).json();
+  const res = js.map(r => { const bb = r.boundingbox.map(Number);
+    const span = Math.max(bb[1]-bb[0], (bb[3]-bb[2]) * Math.cos(bb[0]*Math.PI/180)) * 111000;
+    return { name: r.display_name, lon: +r.lon, lat: +r.lat, r: span * 1.3 }; });
+  geoCache.set(q, res); return res;
+}
+const resultsEl = $('#results');
+$('#searchRow').addEventListener('submit', async e => {
+  e.preventDefault();
+  const q = $('#q').value.trim(); if (!q) return;
+  resultsEl.innerHTML = '<li>搜尋中…</li>';
+  try {
+    const res = await geocode(q);
+    if (!res.length) { resultsEl.innerHTML = '<li>找不到</li>'; return; }
+    resultsEl.innerHTML = '';
+    res.forEach(r => {
+      const li = document.createElement('li'); li.textContent = r.name;
+      li.onclick = () => { resultsEl.innerHTML = ''; $('#q').blur(); flyToResult(r); };
+      resultsEl.appendChild(li);
+    });
+  } catch (err) { resultsEl.innerHTML = ''; const li = document.createElement('li'); li.textContent = '搜尋失敗：' + (err.message || err); resultsEl.appendChild(li); }
+});
+async function flyToResult(r){
+  const carto = C.Cartographic.fromDegrees(r.lon, r.lat);
+  let h = 0;
+  if (SRC === 'open') { try { h = (await C.sampleTerrain(terrainProvider, 12, [carto]))[0].height || 0; } catch(_){} }
+  else if (scene.sampleHeightSupported) h = scene.sampleHeight(carto) || 0;
+  goTo({ lon: r.lon, lat: r.lat, h, r: C.Math.clamp(r.r, 600, 3e6) });
+}
+
+// ---------- modes ----------
+let mode = 'orbit';
+const P = { lon:0, lat:0, feet:0, vz:0, heading:0, pitch:0, ground:undefined, ready:false };
+const EYE = 1.7, R = 6378137;
+const HINTS = {
+  orbit: isTouch ? '單指拖曳：移動　雙指：縮放 / 旋轉 / 傾斜' : '觸控板：<b>按住拖</b> 平移　<b>雙指滑 / 捏合</b> 縮放　<b>Ctrl + 按住拖</b> 旋轉傾斜<br>鍵盤：<b>WASD</b> 平移　<b>Q / E</b> 旋轉　<b>R / F</b> 傾斜　<b>Z / X</b> 縮放<br><b>雙擊畫面</b> 拉近該處，或按右邊的按鈕，迷路按 <b>⌂ 回正</b>。按 <b>2</b> 走路、<b>3</b> 飛行<br><span style="opacity:.6">版本 v11</span>',
+  walk: isTouch ? '左下搖桿走路，畫面其他地方拖曳轉頭' : '<b>WASD</b> 走　<b>雙指滑</b> 或 <b>方向鍵</b> 轉頭<br><b>點一下畫面</b>後手指一滑就轉頭（<b>Esc</b> 放開）<br><b>Shift</b> 跑　<b>空白</b> 跳　按 <b>1</b> 回俯瞰、<b>3</b> 飛行',
+  fly: isTouch ? '搖桿前進 / 轉向，▲▼ 升降，拖曳轉頭' : '<b>WASD</b> 移動　<b>E / Q</b> 升降　<b>雙指滑</b> 或 <b>方向鍵</b> 轉頭<br><b>點一下畫面</b>後手指一滑就轉頭（<b>Esc</b> 放開）<br><b>Shift</b> 加速，速度隨高度自動調整'
+};
+function showUI(){
+  document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.m === mode));
+  $('#hint').innerHTML = HINTS[mode];
+  $('#joy').hidden = !(isTouch && mode !== 'orbit');
+  $('#vbtns').hidden = !(isTouch && mode === 'fly');
+  $('#cross').hidden = mode === 'orbit';
+  $('#obtns').hidden = mode !== 'orbit';
+}
+function syncFromCamera(){
+  const c = camera.positionCartographic;
+  P.lon = c.longitude; P.lat = c.latitude; P.feet = c.height - EYE; P.vz = 0;
+  P.heading = camera.heading; P.pitch = C.Math.clamp(camera.pitch, -1.45, 1.45);
+}
+function groundAt(lon, lat){
+  if (!scene.sampleHeightSupported) return undefined;
+  const c = new C.Cartographic(lon, lat, 0);
+  const h = scene.sampleHeight(c, roadPrims);
+  if (h === undefined && scene.globe.show) return scene.globe.getHeight(c);
+  return h;
+}
+function setMode(m){
+  if (m === mode && m !== 'walk') return;
+  camera.cancelFlight();
+  if (document.pointerLockElement) { try { document.exitPointerLock(); } catch(_){} }
+  if (m === 'orbit') { mode = m; ssc.enableInputs = true; showUI(); return; }
+  ssc.enableInputs = false;
+  if (m === 'fly') { syncFromCamera(); mode = m; P.ready = true; showUI(); return; }
+  // walk: land where the screen centre points, if we are high up
+  syncFromCamera();
+  const g = groundAt(P.lon, P.lat);
+  const high = g === undefined || P.feet - g > 60;
+  mode = 'walk'; P.ready = false; showUI();
+  let target;
+  if (high) {
+    const mid = new C.Cartesian2(scene.canvas.clientWidth/2, scene.canvas.clientHeight/2);
+    if (scene.pickPositionSupported) target = scene.pickPosition(mid);
+    if (!target && scene.globe.show) target = scene.globe.pick(camera.getPickRay(mid), scene);
+    if (!target && g !== undefined) target = C.Cartesian3.fromRadians(P.lon, P.lat, g);
+  }
+  if (high && !target) { toast('先把畫面中央對準地面，再按走路', 2500); setMode('orbit'); return; }
+  if (!target) { P.feet = g; P.pitch = 0; P.ready = true; return; }
+  const tc = C.Cartographic.fromCartesian(target);
+  toast('降落中…', 1500);
+  camera.flyTo({
+    destination: C.Cartesian3.fromRadians(tc.longitude, tc.latitude, tc.height + EYE),
+    orientation: { heading: camera.heading, pitch: 0, roll: 0 },
+    duration: 2.5,
+    complete: () => { syncFromCamera(); P.pitch = 0; P.ready = true; },
+    cancel: () => { if (mode === 'walk') setMode('orbit'); }
+  });
+}
+$('#modes').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setMode(b.dataset.m); });
+
+// ---------- input ----------
+const keys = {};
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  keys[e.code] = true;
+  if (e.code === 'Digit1') setMode('orbit');
+  if (e.code === 'Digit2') setMode('walk');
+  if (e.code === 'Digit3') setMode('fly');
+  if (e.code === 'KeyH' && mode === 'orbit') homeView();
+  if (e.code === 'Space' && mode === 'walk' && P.vz === 0) P.vz = 5.5;
+  if (mode !== 'orbit' && /^(Arrow|Space)/.test(e.code)) e.preventDefault();
+});
+addEventListener('keyup', e => { keys[e.code] = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+
+const joy = { x:0, y:0, id:null };
+const joyEl = $('#joy'), knob = $('#knob');
+function joyMove(e){
+  const r = joyEl.getBoundingClientRect(), cx = r.left + r.width/2, cy = r.top + r.height/2;
+  let dx = (e.clientX - cx) / (r.width/2), dy = (e.clientY - cy) / (r.height/2);
+  const m = Math.hypot(dx, dy); if (m > 1) { dx /= m; dy /= m; }
+  joy.x = dx; joy.y = dy;
+  knob.style.transform = `translate(${dx*40}px,${dy*40}px)`;
+}
+joyEl.addEventListener('pointerdown', e => { joy.id = e.pointerId; joyEl.setPointerCapture(e.pointerId); joyMove(e); e.stopPropagation(); });
+joyEl.addEventListener('pointermove', e => { if (e.pointerId === joy.id) joyMove(e); });
+const joyEnd = e => { if (e.pointerId === joy.id) { joy.id = null; joy.x = joy.y = 0; knob.style.transform = ''; } };
+joyEl.addEventListener('pointerup', joyEnd); joyEl.addEventListener('pointercancel', joyEnd);
+
+const vert = { up:false, down:false };
+for (const [id, k] of [['#bUp','up'], ['#bDown','down']]) {
+  const b = $(id);
+  b.addEventListener('pointerdown', e => { vert[k] = true; b.setPointerCapture(e.pointerId); });
+  b.addEventListener('pointerup', () => vert[k] = false);
+  b.addEventListener('pointercancel', () => vert[k] = false);
+}
+
+const look = { id:null, x:0, y:0 };
+const cv = scene.canvas;
+cv.addEventListener('pointerdown', e => { if (mode === 'orbit' || look.id !== null) return; look.id = e.pointerId; look.x = e.clientX; look.y = e.clientY; });
+cv.addEventListener('pointermove', e => {
+  if (e.pointerId !== look.id) return;
+  const s = e.pointerType === 'touch' ? 0.006 : 0.004;
+  P.heading += (e.clientX - look.x) * s;
+  P.pitch = C.Math.clamp(P.pitch - (e.clientY - look.y) * s, -1.45, 1.45);
+  look.x = e.clientX; look.y = e.clientY;
+});
+const lookEnd = e => { if (e.pointerId === look.id) look.id = null; };
+cv.addEventListener('pointerup', lookEnd); cv.addEventListener('pointercancel', lookEnd);
+
+// ---------- no-mouse controls ----------
+// on-screen orbit buttons (hold to keep turning)
+const ob = {};
+const IMPULSE = { rotL:[-1,0,0], rotR:[1,0,0], up:[0,1,0], down:[0,-1,0], zin:[0,0,1], zout:[0,0,-1] };
+$('#home').onclick = () => homeView();
+document.querySelectorAll('#obtns button[data-o]').forEach(b => {
+  const o = b.dataset.o; let holdT;
+  const off = () => { clearTimeout(holdT); ob[o] = 0; };
+  b.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    const [r, t, z] = IMPULSE[o];
+    orbitMove(0.3, r, t, z, 0, 0);                    // one tap = one clear step
+    holdT = setTimeout(() => { ob[o] = 1; }, 280);    // keep holding = keep going
+  });
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, off);
+  addEventListener('pointerup', off); addEventListener('blur', off);
+});
+// if the middle of the screen shows only sky / space, swing the view back down to the Earth
+let lastRescue = 0;
+function lookBackAtGround(){
+  if (Date.now() - lastRescue < 1500) return;
+  lastRescue = Date.now();
+  const hgt = camera.positionCartographic.height;
+  camera.flyTo({ destination: camera.positionWC, orientation: { heading: camera.heading, pitch: hgt > 3e5 ? -Math.PI/2 : -0.7, roll: 0 }, duration: 0.8 });
+  toast('畫面中央沒有地面，幫你轉回來了', 1600);
+}
+function homeView(){
+  const mid = new C.Cartesian2(scene.canvas.clientWidth/2, scene.canvas.clientHeight/2);
+  let t = scene.globe.pick(camera.getPickRay(mid), scene);
+  const c = t ? C.Cartographic.fromCartesian(t) : camera.positionCartographic;
+  const range = C.Math.clamp(camera.positionCartographic.height * 1.5, 800, 2e7);
+  goTo({ lon: C.Math.toDegrees(c.longitude), lat: C.Math.toDegrees(c.latitude), h: scene.globe.getHeight(c) || 0, r: range });
+}
+// orbit around whatever is in the middle of the screen, like turning a model on a table
+function orbitStep(dt, k){
+  const rot = k('KeyE') - k('KeyQ') + (ob.rotR || 0) - (ob.rotL || 0);
+  const tilt = k('KeyR') - k('KeyF') + (ob.up || 0) - (ob.down || 0);
+  const zoom = k('KeyZ') + k('Equal') - k('KeyX') - k('Minus') + (ob.zin || 0) - (ob.zout || 0);
+  const pf = k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown'), pr = k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft');
+  if (rot || tilt || zoom || pf || pr) orbitMove(dt, rot, tilt, zoom, pf, pr);
+}
+function orbitMove(dt, rot, tilt, zoom, pf, pr){
+  camera.cancelFlight();
+  const mid = new C.Cartesian2(scene.canvas.clientWidth/2, scene.canvas.clientHeight/2);
+  let target = scene.pickPositionSupported ? scene.pickPosition(mid) : undefined;
+  if (!target && scene.globe.show) target = scene.globe.pick(camera.getPickRay(mid), scene);
+  if (!target) { lookBackAtGround(); return; }
+  const dist = C.Cartesian3.distance(camera.positionWC, target);
+  if (rot || tilt || zoom) {
+    camera.lookAtTransform(C.Transforms.eastNorthUpToFixedFrame(target));
+    if (rot) camera.rotateRight(rot * 0.9 * dt);
+    if (tilt) { camera.rotateUp(tilt * 0.7 * dt); if (camera.pitch > -0.03) camera.rotateUp(-tilt * 0.7 * dt); }
+    if (zoom && (zoom < 0 || dist > 30)) camera.zoomIn(zoom * dist * 1.4 * dt);
+    camera.lookAtTransform(C.Matrix4.IDENTITY);
+  }
+  if (pf || pr) {
+    const enu = C.Transforms.eastNorthUpToFixedFrame(camera.positionWC);
+    const h = camera.heading, e = pf * Math.sin(h) + pr * Math.cos(h), n = pf * Math.cos(h) - pr * Math.sin(h);
+    const dir = C.Matrix4.multiplyByPointAsVector(enu, new C.Cartesian3(e, n, 0), new C.Cartesian3());
+    camera.move(C.Cartesian3.normalize(dir, dir), dist * 0.8 * dt);
+  }
+}
+// orbit: our own wheel zoom toward the point under the cursor.
+// Trackpad two-finger swipe = plain wheel; trackpad pinch arrives as wheel + ctrlKey (Cesium ignores that one).
+let lastPinchWheel = 0;
+ssc.zoomEventTypes = [C.CameraEventType.RIGHT_DRAG, C.CameraEventType.PINCH];
+cv.addEventListener('wheel', e => {
+  if (mode !== 'orbit') return;
+  e.preventDefault();
+  if (e.ctrlKey && e.isTrusted) lastPinchWheel = Date.now();
+  let d = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
+  const f = 1 - Math.exp(-Math.abs(d) * (e.ctrlKey ? 0.012 : 0.0025));   // fraction of the distance to travel
+  const r = cv.getBoundingClientRect(), pos = new C.Cartesian2(e.clientX - r.left, e.clientY - r.top);
+  let target = scene.pickPositionSupported ? scene.pickPosition(pos) : undefined;
+  if (!target && scene.globe.show) target = scene.globe.pick(camera.getPickRay(pos), scene);
+  camera.cancelFlight();
+  if (target) {
+    const dist = C.Cartesian3.distance(camera.positionWC, target);
+    const dir = C.Cartesian3.normalize(C.Cartesian3.subtract(target, camera.positionWC, new C.Cartesian3()), new C.Cartesian3());
+    if (d < 0) camera.move(dir, Math.min(dist * f, dist - 15));       // zoom in
+    else camera.move(dir, -Math.min(dist * f / (1 - f + 1e-6), 5e6));   // zoom out (exact inverse)
+  } else if (d < 0) lookBackAtGround();
+  else camera.moveBackward(Math.max(50, camera.positionCartographic.height) * f);
+}, { passive: false });
+
+// double-click (or double-tap the trackpad) = zoom in halfway toward that spot
+cv.addEventListener('dblclick', e => {
+  if (mode !== 'orbit') return;
+  cv.dispatchEvent(new WheelEvent('wheel', { deltaY: -280, clientX: e.clientX, clientY: e.clientY, cancelable: true }));
+});
+// Safari may report trackpad pinch as gesture events instead of ctrl+wheel
+let gScale = 1;
+cv.addEventListener('gesturestart', e => { e.preventDefault(); gScale = 1; });
+cv.addEventListener('gesturechange', e => {
+  e.preventDefault();
+  const ratio = e.scale / gScale; gScale = e.scale;
+  if (mode !== 'orbit' || Date.now() - lastPinchWheel < 300) return;
+  cv.dispatchEvent(new WheelEvent('wheel', { deltaY: -(ratio - 1) * 300, ctrlKey: true, clientX: e.clientX, clientY: e.clientY, cancelable: true }));
+});
+
+// walk / fly: two-finger swipe on a trackpad looks around
+cv.addEventListener('wheel', e => {
+  if (mode === 'orbit') return;
+  e.preventDefault();
+  P.heading -= e.deltaX * 0.003;   // with macOS natural scrolling: finger right = turn right, finger up = look up
+  P.pitch = C.Math.clamp(P.pitch + e.deltaY * 0.003, -1.45, 1.45);
+}, { passive: false });
+// walk / fly: click once to lock the cursor, then just slide a finger to look (Esc releases)
+cv.addEventListener('click', () => {
+  if (mode === 'orbit' || isTouch || document.pointerLockElement === cv) return;
+  try { const r = cv.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch(_){}
+});
+document.addEventListener('mousemove', e => {
+  if (document.pointerLockElement !== cv || mode === 'orbit') return;
+  P.heading += e.movementX * 0.0025;
+  P.pitch = C.Math.clamp(P.pitch - e.movementY * 0.0025, -1.45, 1.45);
+});
+
+// ---------- per-frame movement ----------
+let last = performance.now();
+scene.preUpdate.addEventListener(() => {
+  const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now;
+  // preUpdate runs every tick even when Cesium skips drawing; ask for a frame only while something is still changing
+  for (let i = pendingPrims.length - 1; i >= 0; i--) if (pendingPrims[i].isDestroyed() || pendingPrims[i].ready) pendingPrims.splice(i, 1);
+  if (pendingPrims.length || loading > 0 || !scene.globe.tilesLoaded || (tileset && !tileset.tilesLoaded) || P.vz !== 0) scene.requestRender();
+  const k = c => keys[c] ? 1 : 0;
+  if (mode === 'orbit') { orbitStep(dt, k); return; }
+  if (!P.ready) return;
+  let fwd = k('KeyW') - k('KeyS') - joy.y;
+  let side = k('KeyD') - k('KeyA') + joy.x;
+  P.heading += (k('ArrowRight') - k('ArrowLeft')) * 1.6 * dt;
+  P.pitch = C.Math.clamp(P.pitch + (k('ArrowUp') - k('ArrowDown')) * 1.2 * dt, -1.45, 1.45);
+  if (isTouch && mode === 'fly') { P.heading += joy.x * 1.2 * dt; side = 0; }
+  const run = keys.ShiftLeft || keys.ShiftRight;
+  const sh = Math.sin(P.heading), ch = Math.cos(P.heading);
+  let gHere = groundAt(P.lon, P.lat);
+
+  if (mode === 'walk') {
+    const sp = (run ? 14 : 4.5) * dt;
+    const de = (fwd * sh + side * ch) * sp, dn = (fwd * ch - side * sh) * sp;
+    const nlat = P.lat + dn / R, nlon = P.lon + de / (R * Math.cos(P.lat));
+    const gNew = (de || dn) ? groundAt(nlon, nlat) : gHere;
+    // a sudden rise of more than ~1 m is a wall: don't walk through it
+    if (!(gNew !== undefined && gNew - P.feet > 1.0)) { P.lon = nlon; P.lat = nlat; gHere = gNew; }
+    if (gHere === undefined) P.vz = 0;   // ground not loaded yet: hover
+    else {
+      P.vz -= 18 * dt; P.feet += P.vz * dt;
+      if (P.feet <= gHere) { P.feet = gHere; P.vz = 0; }
+    }
+  } else {
+    const above = gHere === undefined ? 200 : Math.max(2, P.feet + EYE - gHere);
+    const sp = C.Math.clamp(above * 0.9, 12, 30000) * (run ? 4 : 1) * dt;
+    const cp = Math.cos(P.pitch), spt = Math.sin(P.pitch);
+    const de = (fwd * sh * cp + side * ch) * sp, dn = (fwd * ch * cp - side * sh) * sp;
+    const up = (fwd * spt + k('KeyE') + k('PageUp') - k('KeyQ') - k('PageDown') + (vert.up ? 1 : 0) - (vert.down ? 1 : 0)) * sp;
+    P.lat = C.Math.clamp(P.lat + dn / R, -1.5, 1.5); P.lon += de / (R * Math.cos(P.lat)); P.feet += up;
+    if (gHere !== undefined && P.feet < gHere + 1) P.feet = gHere + 1;
+  }
+  camera.setView({
+    destination: C.Cartesian3.fromRadians(P.lon, P.lat, P.feet + EYE),
+    orientation: { heading: P.heading, pitch: P.pitch, roll: 0 }
+  });
+});
+
+// ---------- settings ----------
+const sEl = $('#settings');
+$('#gear').onclick = () => {
+  $('#ionTok').value = ionTok; $('#gKey').value = gKey; $('#qual').value = quality; $('#qualV').textContent = quality;
+  srcPick = SRC; paintSrc(); gPick = GROUNDSTYLE; paintG(); paintQ(); sEl.hidden = false;
+};
+$('#qual').oninput = e => { $('#qualV').textContent = e.target.value; if (tileset) tileset.maximumScreenSpaceError = +e.target.value; kick(); };
+$('#sCancel').onclick = () => { sEl.hidden = true; if (tileset) tileset.maximumScreenSpaceError = quality; };
+let srcPick = SRC;
+const paintSrc = () => { $('#srcOpen').classList.toggle('on', srcPick === 'open'); $('#srcGoogle').classList.toggle('on', srcPick === 'google'); };
+$('#srcOpen').onclick = () => { srcPick = 'open'; paintSrc(); };
+$('#srcGoogle').onclick = () => { srcPick = 'google'; paintSrc(); };
+const QBTN = { low: '#qLow', medium: '#qMed', high: '#qHigh' };
+const paintQ = () => { for (const k in QBTN) $(QBTN[k]).classList.toggle('on', QL === k); };
+for (const k in QBTN) $(QBTN[k]).onclick = () => { QL = k; store.set('earth.ql', k); paintQ(); applyQuality(); };   // applies right away
+let gPick = GROUNDSTYLE;
+const paintG = () => { $('#gModel').classList.toggle('on', gPick === 'model'); $('#gSat').classList.toggle('on', gPick === 'sat'); };
+$('#gModel').onclick = () => { gPick = 'model'; paintG(); };
+$('#gSat').onclick = () => { gPick = 'sat'; paintG(); };
+$('#sSave').onclick = () => {
+  store.set('earth.src', srcPick);
+  store.set('earth.ground', gPick);
+  store.set('earth.ion', $('#ionTok').value.trim());
+  store.set('earth.gkey', $('#gKey').value.trim());
+  store.set('earth.q', $('#qual').value);
+  location.reload();
+};
+sEl.addEventListener('pointerdown', e => { if (e.target === sEl) $('#sCancel').onclick(); });
+
+window.__earth = { viewer, setMode, P, get mode(){ return mode; } };
+showUI();
+loadWorld();
+}
+</script>
+</body>
+</html>
