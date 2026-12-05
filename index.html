@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>地球漫遊</title>
-<!-- version v12 -->
+<!-- version v13 -->
 <script>
 // Show real errors briefly. "Script error." with no details = an error inside a script from another site
 // (usually a browser extension injecting into the page); the page keeps working, so just log it.
@@ -65,7 +65,17 @@ button.on{background:var(--acc);color:#141414;border-color:var(--acc);font-weigh
 #results li:hover{background:rgba(255,255,255,.12)}
 #chips{display:flex;gap:6px;margin-top:6px;overflow-x:auto;scrollbar-width:none}
 #chips button{white-space:nowrap;min-height:34px;padding:5px 10px;font-size:14px}
-#gear{margin-left:auto;width:44px;height:44px;padding:0;font-size:20px}
+#gear{width:44px;height:44px;padding:0;font-size:20px}
+#pinBtn{margin-left:auto;width:44px;height:44px;padding:0;font-size:19px}
+#pins{position:fixed;top:calc(62px + env(safe-area-inset-top,0px));right:calc(10px + env(safe-area-inset-right,0px));width:min(320px,calc(100vw - 20px));max-height:60vh;overflow:auto;padding:10px;z-index:7}
+#pins h3{margin:0 0 6px;font-size:15px}
+#pins ul{list-style:none;margin:6px 0 0;padding:0}
+#pins li{display:flex;align-items:center;gap:6px;padding:4px 0;border-top:1px solid var(--line)}
+#pins li span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+#pins li button{min-height:34px;padding:4px 9px;font-size:13px}
+#pins p{color:var(--dim);font-size:13px;margin:6px 0 0}
+#pinDlg{position:fixed;left:50%;top:30%;transform:translateX(-50%);width:min(340px,calc(100vw - 32px));padding:14px;z-index:11}
+#pinDlg input{width:100%;font-size:16px;padding:9px 10px;border-radius:9px;border:1px solid var(--line);background:rgba(0,0,0,.4);color:var(--ink);-webkit-user-select:text;user-select:text;margin:8px 0}
 #modes{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(30px + env(safe-area-inset-bottom,0px));display:flex;gap:4px;padding:5px;z-index:5}
 #modes button{min-width:72px}
 #hint{position:fixed;left:calc(10px + env(safe-area-inset-left,0px));bottom:calc(84px + env(safe-area-inset-bottom,0px));padding:10px 12px;font-size:13px;color:var(--dim);max-width:400px;z-index:4}
@@ -103,6 +113,7 @@ button.on{background:var(--acc);color:#141414;border-color:var(--acc);font-weigh
     <ul id="results"></ul>
     <div id="chips"></div>
   </div>
+  <button id="pinBtn" class="panel" title="我的地點">📍</button>
   <button id="gear" class="panel" title="設定 / 金鑰">⚙</button>
 </div>
 
@@ -121,6 +132,17 @@ button.on{background:var(--acc);color:#141414;border-color:var(--acc);font-weigh
   <button id="home" style="grid-column:1/4;width:auto;height:40px;font-size:14px" title="回正視角（H）">⌂ 回正</button>
 </div>
 <div id="vbtns" hidden><button id="bUp">▲</button><button id="bDown">▼</button></div>
+<div id="pins" class="panel" hidden>
+  <h3>我的地點</h3>
+  <button id="pinCenter" style="width:100%">＋ 標記畫面中央</button>
+  <p>也可以在地圖上按右鍵（觸控板雙指點按）或手指長按，直接標記那個位置。</p>
+  <ul id="pinList"></ul>
+</div>
+<form id="pinDlg" class="panel" hidden autocomplete="off">
+  <b>幫這個地點取個名字</b>
+  <input id="pinName" type="text" enterkeyhint="done" maxlength="40">
+  <div class="row" style="display:flex;gap:8px;justify-content:flex-end"><button type="button" id="pinCancel">取消</button><button type="submit" style="background:var(--acc);color:#141414;font-weight:600">儲存</button></div>
+</form>
 <div id="toast" class="panel">載入地球中…</div>
 
 <div id="settings" hidden>
@@ -204,7 +226,7 @@ function applyQuality(){
   viewer.targetFrameRate = q.fps;
   scene.msaaSamples = q.msaa;
   scene.postProcessStages.fxaa.enabled = q.msaa === 1 && QL !== 'low';
-  if (SRC === 'open') scene.globe.maximumScreenSpaceError = q.sse;
+  scene.globe.maximumScreenSpaceError = q.sse;
   scene.requestRender();
 }
 applyQuality();
@@ -227,6 +249,8 @@ async function loadWorld(){
     );
     scene.primitives.add(tileset);
     tileset.loadProgress.addEventListener(kick);
+    initOpenLayers(false);          // kept in the background for places Google has no 3D for (mainland China)
+    setInterval(updateHybrid, 700);
     toast('地球就緒，飛往台北…', 1800);
     setTimeout(()=>goTo(PLACES[0]), 900);
   } catch (e) {
@@ -634,6 +658,7 @@ function lonLatToTile(lonDeg, latRad, z){
 }
 function updateBTiles(){
   if (!OFM) return;
+  if (SRC === 'google' && !hybridOn) { for (const k of [...bTiles.keys()]) dropBTile(k); return; }
   let focus = camera.positionCartographic;
   const gh = scene.globe.getHeight(focus) || 0, agl = focus.height - gh;
   const W = scene.canvas.clientWidth, H = scene.canvas.clientHeight;
@@ -679,7 +704,38 @@ function updateBTiles(){
   for (const k of [...bTiles.keys()]) if (!want.has(k)) dropBTile(k);
 }
 async function loadOpenWorld(){
-  scene.globe.show = true;
+  await initOpenLayers(true);
+  toast('地球就緒，飛往台北…', 1800);
+  setTimeout(()=>goTo(PLACES[0]), 900);
+}
+// Google Photorealistic 3D Tiles has no 3D city models in mainland China (only flat imagery).
+// Rough outline of the mainland (Taiwan, Hong Kong and Macau are outside it), used to switch to the open data there.
+const CN = [[73.5,39.5],[79,45],[82.5,47.2],[87.5,49.2],[90.5,47.5],[96,43],[105,41.8],[111,43.5],[116,46.5],[119.5,47.5],[120.5,53.4],[126,52.8],[131,48],[134.8,48.3],
+  [131,43],[128,42],[124.3,40],[121.2,38.6],[122.8,37.3],[119.8,35],[121.9,31.8],[122.4,30],[120.8,27.2],[119.7,25.4],[117.6,23.6],[114.6,22.6],[113.5,22.1],[111,20.8],
+  [111.4,19.5],[109.5,18],[108.4,18.5],[108.8,20.5],[108,21.5],[106.7,22.8],[105.5,23.2],[102,22.4],[99,22],[97.5,24],[98.5,27.5],[95,29],[92,27.8],[88.8,27.3],[85,28.2],
+  [81,30.2],[78.5,32.5],[78.8,35.5],[74.8,37.3]];
+function inMainland(lon, lat){
+  if (lon > 113.5 && lon < 114.5 && lat > 22.08 && lat < 22.57) return false;   // Hong Kong / Macau: Google has 3D there
+  let inside = false;
+  for (let i = 0, j = CN.length - 1; i < CN.length; j = i++) {
+    const [xi, yi] = CN[i], [xj, yj] = CN[j];
+    if ((yi > lat) !== (yj > lat) && lon < (xj - xi) * (lat - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+let hybridOn = false;
+function updateHybrid(){
+  const c = camera.positionCartographic;
+  const on = c.height < 300000 && inMainland(C.Math.toDegrees(c.longitude), C.Math.toDegrees(c.latitude));
+  if (on === hybridOn) return;
+  hybridOn = on;
+  tileset.show = !on;
+  scene.globe.show = on;
+  toast(on ? 'Google 在中國大陸沒有 3D 模型，這裡改用開放資料的建築' : '回到 Google 真實感 3D', 2500);
+  scene.requestRender();
+}
+async function initOpenLayers(showGlobe){
+  scene.globe.show = showGlobe;
   scene.globe.depthTestAgainstTerrain = true;
   scene.globe.maximumScreenSpaceError = QLEVELS[QL].sse;
   scene.terrainProvider = terrainProvider;
@@ -701,8 +757,6 @@ async function loadOpenWorld(){
   try { OFM = (await (await fetch('https://tiles.openfreemap.org/planet')).json()).tiles[0]; }
   catch (e) { toast('建築資料（OpenFreeMap）連不上，先只顯示地形。', 4000); }
   setInterval(updateBTiles, 500);
-  toast('地球就緒，飛往台北…', 1800);
-  setTimeout(()=>goTo(PLACES[0]), 900);
 }
 
 // ---------- places & search ----------
@@ -765,7 +819,7 @@ $('#searchRow').addEventListener('submit', async e => {
 async function flyToResult(r){
   const carto = C.Cartographic.fromDegrees(r.lon, r.lat);
   let h = 0;
-  if (SRC === 'open') { try { h = (await C.sampleTerrain(terrainProvider, 12, [carto]))[0].height || 0; } catch(_){} }
+  if (SRC === 'open' || inMainland(r.lon, r.lat)) { try { h = (await C.sampleTerrain(terrainProvider, 12, [carto]))[0].height || 0; } catch(_){} }
   else if (scene.sampleHeightSupported) h = scene.sampleHeight(carto) || 0;
   goTo({ lon: r.lon, lat: r.lat, h, r: C.Math.clamp(r.r, 600, 3e6) });
 }
@@ -775,7 +829,7 @@ let mode = 'orbit';
 const P = { lon:0, lat:0, feet:0, vz:0, heading:0, pitch:0, ground:undefined, ready:false };
 const EYE = 1.7, R = 6378137;
 const HINTS = {
-  orbit: isTouch ? '單指拖曳：移動　雙指：縮放 / 旋轉 / 傾斜' : '觸控板：<b>按住拖</b> 平移　<b>雙指滑 / 捏合</b> 縮放　<b>Ctrl + 按住拖</b> 旋轉傾斜<br>鍵盤：<b>WASD</b> 平移　<b>Q / E</b> 旋轉　<b>R / F</b> 傾斜　<b>Z / X</b> 縮放<br><b>雙擊畫面</b> 拉近該處，或按右邊的按鈕，迷路按 <b>⌂ 回正</b>。按 <b>2</b> 走路、<b>3</b> 飛行<br><span style="opacity:.6">版本 v12</span>',
+  orbit: isTouch ? '單指拖曳：移動　雙指：縮放 / 旋轉 / 傾斜' : '觸控板：<b>按住拖</b> 平移　<b>雙指滑 / 捏合</b> 縮放　<b>Ctrl + 按住拖</b> 旋轉傾斜<br>鍵盤：<b>WASD</b> 平移　<b>Q / E</b> 旋轉　<b>R / F</b> 傾斜　<b>Z / X</b> 縮放<br><b>雙擊畫面</b> 拉近該處，或按右邊的按鈕，迷路按 <b>⌂ 回正</b>。按 <b>2</b> 走路、<b>3</b> 飛行<br><span style="opacity:.6">版本 v13</span>',
   walk: isTouch ? '左下搖桿走路，畫面其他地方拖曳轉頭' : '<b>WASD</b> 走　<b>雙指滑</b> 或 <b>方向鍵</b> 轉頭<br><b>點一下畫面</b>後手指一滑就轉頭（<b>Esc</b> 放開）<br><b>Shift</b> 跑　<b>空白</b> 跳　按 <b>1</b> 回俯瞰、<b>3</b> 飛行',
   fly: isTouch ? '搖桿前進 / 轉向，▲▼ 升降，拖曳轉頭' : '<b>WASD</b> 移動　<b>E / Q</b> 升降　<b>雙指滑</b> 或 <b>方向鍵</b> 轉頭<br><b>點一下畫面</b>後手指一滑就轉頭（<b>Esc</b> 放開）<br><b>Shift</b> 加速，速度隨高度自動調整'
 };
@@ -1045,6 +1099,84 @@ scene.preUpdate.addEventListener(() => {
     orientation: { heading: P.heading, pitch: P.pitch, roll: 0 }
   });
 });
+
+// ---------- my places (pins), kept in this browser ----------
+let pins = []; try { pins = JSON.parse(store.get('earth.pins') || '[]'); } catch (_) { pins = []; }
+const pinEnts = new Map();
+function savePins(){ store.set('earth.pins', JSON.stringify(pins)); }
+function drawPin(p){
+  const e = viewer.entities.add({
+    position: C.Cartesian3.fromDegrees(p.lon, p.lat, p.h + 2),
+    point: { pixelSize: 13, color: C.Color.fromCssColorString('#ff5a36'), outlineColor: C.Color.WHITE, outlineWidth: 2, disableDepthTestDistance: Infinity },
+    label: { text: p.n, font: '600 15px system-ui, "PingFang TC", sans-serif', fillColor: C.Color.WHITE, showBackground: true,
+      backgroundColor: C.Color.fromCssColorString('rgba(16,20,28,.8)'), pixelOffset: new C.Cartesian2(0, -22), disableDepthTestDistance: Infinity,
+      distanceDisplayCondition: new C.DistanceDisplayCondition(0, 2e6) }
+  });
+  pinEnts.set(p.id, e);
+}
+function renderPinList(){
+  const ul = $('#pinList'); ul.innerHTML = '';
+  if (!pins.length) { const li = document.createElement('li'); li.innerHTML = '<span style="color:var(--dim)">還沒有標記</span>'; ul.appendChild(li); return; }
+  for (const p of pins) {
+    const li = document.createElement('li');
+    const sp = document.createElement('span'); sp.textContent = p.n; sp.title = '飛過去';
+    const go = document.createElement('button'); go.textContent = '前往';
+    const del = document.createElement('button'); del.textContent = '刪除';
+    sp.onclick = go.onclick = () => { $('#pins').hidden = true; goTo({ lon: p.lon, lat: p.lat, h: p.h, r: 700 }); };
+    del.onclick = () => { pins = pins.filter(q => q.id !== p.id); savePins(); viewer.entities.remove(pinEnts.get(p.id)); pinEnts.delete(p.id); renderPinList(); kick(); };
+    li.append(sp, go, del); ul.appendChild(li);
+  }
+}
+pins.forEach(drawPin); renderPinList();
+function groundUnder(x, y){
+  const pos = new C.Cartesian2(x, y);
+  let t = scene.pickPositionSupported ? scene.pickPosition(pos) : undefined;
+  if (!t && scene.globe.show) t = scene.globe.pick(camera.getPickRay(pos), scene);
+  return t;
+}
+let pendingPin = null;
+function askPin(x, y){
+  if (!$('#pinDlg').hidden) return;
+  const t = groundUnder(x, y);
+  if (!t) { toast('那裡沒有地面可以標記', 1800); return; }
+  const c = C.Cartographic.fromCartesian(t);
+  pendingPin = { lon: C.Math.toDegrees(c.longitude), lat: C.Math.toDegrees(c.latitude), h: c.height };
+  $('#pinName').value = '地點 ' + (pins.length + 1);
+  $('#pinDlg').hidden = false; $('#pinName').focus(); $('#pinName').select();
+}
+$('#pinDlg').addEventListener('submit', e => {
+  e.preventDefault();
+  if (!pendingPin) return;
+  const p = { id: Date.now().toString(36), n: $('#pinName').value.trim() || '未命名', ...pendingPin };
+  pins.push(p); savePins(); drawPin(p); renderPinList(); kick();
+  pendingPin = null; $('#pinDlg').hidden = true; toast('已標記：' + p.n, 1500);
+});
+$('#pinCancel').onclick = () => { pendingPin = null; $('#pinDlg').hidden = true; };
+$('#pinBtn').onclick = () => { $('#pins').hidden = !$('#pins').hidden; };
+$('#pinCenter').onclick = () => { $('#pins').hidden = true; askPin(scene.canvas.clientWidth / 2, scene.canvas.clientHeight / 2); };
+// right-click / two-finger click (without dragging) marks that spot
+let ctx = null;
+cv.addEventListener('contextmenu', e => {
+  e.preventDefault();
+  if (mode !== 'orbit' || lp || e.pointerType === 'touch') return;          // touch uses the long-press below
+  if (e.buttons & 2) ctx = { x: e.clientX, y: e.clientY };                 // macOS: fires on press, wait for release
+  else { const r = cv.getBoundingClientRect(); askPin(e.clientX - r.left, e.clientY - r.top); } // Windows: fires after release
+});
+addEventListener('pointerup', e => {
+  if (!ctx) return;
+  const moved = Math.hypot(e.clientX - ctx.x, e.clientY - ctx.y) > 6;
+  const r = cv.getBoundingClientRect(), at = ctx; ctx = null;
+  if (!moved) askPin(at.x - r.left, at.y - r.top);
+});
+// long press with a finger
+let lp = null;
+cv.addEventListener('pointerdown', e => {
+  if (e.pointerType !== 'touch' || mode !== 'orbit') return;
+  clearTimeout(lp && lp.t);
+  lp = { x: e.clientX, y: e.clientY, t: setTimeout(() => { const r = cv.getBoundingClientRect(); askPin(lp.x - r.left, lp.y - r.top); lp = null; }, 650) };
+});
+cv.addEventListener('pointermove', e => { if (lp && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 10) { clearTimeout(lp.t); lp = null; } });
+for (const ev of ['pointerup', 'pointercancel']) cv.addEventListener(ev, () => { if (lp) { clearTimeout(lp.t); lp = null; } });
 
 // ---------- settings ----------
 const sEl = $('#settings');
