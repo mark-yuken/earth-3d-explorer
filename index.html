@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>地球漫遊</title>
-<!-- version v11 -->
+<!-- version v12 -->
 <script>
 // Show real errors briefly. "Script error." with no details = an error inside a script from another site
 // (usually a browser extension injecting into the page); the page keeps working, so just log it.
@@ -29,6 +29,15 @@ if (location.protocol === 'file:') {
   const _W = Worker;
   window.Worker = function (url, opts) { const k = String(url); return new _W(src.has(k) ? src.get(k) : url, opts); };
   window.Worker.prototype = _W.prototype;
+}
+</script>
+<script>
+// While the cursor is locked (click-to-look in walk / fly), Chrome refuses setPointerCapture and throws
+// InvalidStateError from inside Cesium's input handler. Capturing is only a nicety there, so skip it quietly.
+{
+  const cap = Element.prototype.setPointerCapture, rel = Element.prototype.releasePointerCapture;
+  Element.prototype.setPointerCapture = function (id) { try { return cap.call(this, id); } catch (e) { if (e.name !== 'InvalidStateError' && e.name !== 'NotFoundError') throw e; } };
+  Element.prototype.releasePointerCapture = function (id) { try { return rel.call(this, id); } catch (e) { if (e.name !== 'InvalidStateError' && e.name !== 'NotFoundError') throw e; } };
 }
 </script>
 <script>window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.147.0/Build/Cesium/';</script>
@@ -766,7 +775,7 @@ let mode = 'orbit';
 const P = { lon:0, lat:0, feet:0, vz:0, heading:0, pitch:0, ground:undefined, ready:false };
 const EYE = 1.7, R = 6378137;
 const HINTS = {
-  orbit: isTouch ? '單指拖曳：移動　雙指：縮放 / 旋轉 / 傾斜' : '觸控板：<b>按住拖</b> 平移　<b>雙指滑 / 捏合</b> 縮放　<b>Ctrl + 按住拖</b> 旋轉傾斜<br>鍵盤：<b>WASD</b> 平移　<b>Q / E</b> 旋轉　<b>R / F</b> 傾斜　<b>Z / X</b> 縮放<br><b>雙擊畫面</b> 拉近該處，或按右邊的按鈕，迷路按 <b>⌂ 回正</b>。按 <b>2</b> 走路、<b>3</b> 飛行<br><span style="opacity:.6">版本 v11</span>',
+  orbit: isTouch ? '單指拖曳：移動　雙指：縮放 / 旋轉 / 傾斜' : '觸控板：<b>按住拖</b> 平移　<b>雙指滑 / 捏合</b> 縮放　<b>Ctrl + 按住拖</b> 旋轉傾斜<br>鍵盤：<b>WASD</b> 平移　<b>Q / E</b> 旋轉　<b>R / F</b> 傾斜　<b>Z / X</b> 縮放<br><b>雙擊畫面</b> 拉近該處，或按右邊的按鈕，迷路按 <b>⌂ 回正</b>。按 <b>2</b> 走路、<b>3</b> 飛行<br><span style="opacity:.6">版本 v12</span>',
   walk: isTouch ? '左下搖桿走路，畫面其他地方拖曳轉頭' : '<b>WASD</b> 走　<b>雙指滑</b> 或 <b>方向鍵</b> 轉頭<br><b>點一下畫面</b>後手指一滑就轉頭（<b>Esc</b> 放開）<br><b>Shift</b> 跑　<b>空白</b> 跳　按 <b>1</b> 回俯瞰、<b>3</b> 飛行',
   fly: isTouch ? '搖桿前進 / 轉向，▲▼ 升降，拖曳轉頭' : '<b>WASD</b> 移動　<b>E / Q</b> 升降　<b>雙指滑</b> 或 <b>方向鍵</b> 轉頭<br><b>點一下畫面</b>後手指一滑就轉頭（<b>Esc</b> 放開）<br><b>Shift</b> 加速，速度隨高度自動調整'
 };
