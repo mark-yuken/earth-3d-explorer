@@ -4,8 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>地球漫遊</title>
-<!-- version v13 -->
+<!-- version v14 -->
 <script>
+// Language: Chinese for zh-* browsers, English otherwise. Override with ?lang=en or ?lang=zh.
+window.EN = (() => { const q = new URLSearchParams(location.search).get('lang'); return q ? q !== 'zh' : !/^zh/i.test(navigator.language || ''); })();
+window.T = (zh, en) => window.EN ? en : zh;
+if (window.EN) { document.documentElement.lang = 'en'; document.title = 'Earth 3D Explorer'; }
 // Show real errors briefly. "Script error." with no details = an error inside a script from another site
 // (usually a browser extension injecting into the page); the page keeps working, so just log it.
 addEventListener('error', e => {
@@ -13,7 +17,7 @@ addEventListener('error', e => {
   if (!e.filename && /^Script error\.?$/.test(e.message || '')) { console.warn('ignored opaque cross-origin error'); return; }
   const t = document.getElementById('toast'); if (!t) return;
   t.hidden = false; t.style.opacity = 1;
-  t.textContent = '出錯了：' + (e.message || e) + (e.filename ? '（' + e.filename.split('/').pop() + ':' + e.lineno + '）' : '');
+  t.textContent = T('出錯了：', 'Error: ') + (e.message || e) + (e.filename ? T('（', ' (') + e.filename.split('/').pop() + ':' + e.lineno + T('）', ')') : '');
   clearTimeout(window.__errT); window.__errT = setTimeout(() => { t.style.opacity = 0; setTimeout(() => t.hidden = true, 400); }, 6000);
 });
 </script>
@@ -107,84 +111,92 @@ button.on{background:var(--acc);color:#141414;border-color:var(--acc);font-weigh
 <div id="top">
   <div id="searchBox" class="panel">
     <form id="searchRow" autocomplete="off">
-      <input id="q" type="search" placeholder="搜尋地點：台北101、京都、Eiffel Tower…" enterkeyhint="search">
-      <button type="submit">搜尋</button>
+      <input data-en-ph="Search places: Taipei 101, Kyoto, Eiffel Tower…" id="q" type="search" placeholder="搜尋地點：台北101、京都、Eiffel Tower…" enterkeyhint="search">
+      <button data-en="Search" type="submit">搜尋</button>
     </form>
     <ul id="results"></ul>
     <div id="chips"></div>
   </div>
-  <button id="pinBtn" class="panel" title="我的地點">📍</button>
-  <button id="gear" class="panel" title="設定 / 金鑰">⚙</button>
+  <button data-en-title="My places" id="pinBtn" class="panel" title="我的地點">📍</button>
+  <button data-en-title="Settings / keys" id="gear" class="panel" title="設定 / 金鑰">⚙</button>
 </div>
 
 <div id="modes" class="panel">
-  <button data-m="orbit" class="on">俯瞰</button>
-  <button data-m="walk">走路</button>
-  <button data-m="fly">飛行</button>
+  <button data-en="Orbit" data-m="orbit" class="on">俯瞰</button>
+  <button data-en="Walk" data-m="walk">走路</button>
+  <button data-en="Fly" data-m="fly">飛行</button>
 </div>
 
 <div id="hint" class="panel"></div>
 <div id="joy" hidden><div id="knob"></div></div>
 <div id="obtns" class="panel">
-  <button data-o="rotL" title="向左轉（Q）">⟲</button><span>旋轉</span><button data-o="rotR" title="向右轉（E）">⟳</button>
-  <button data-o="up" title="視角放平（R）">▲</button><span>傾斜</span><button data-o="down" title="往下俯視（F）">▼</button>
-  <button data-o="zin" title="拉近（Z）">＋</button><span>縮放</span><button data-o="zout" title="拉遠（X）">－</button>
-  <button id="home" style="grid-column:1/4;width:auto;height:40px;font-size:14px" title="回正視角（H）">⌂ 回正</button>
+  <button data-o="rotL" title="向左轉（Q）" data-en-title="Turn left (Q)">⟲</button><span data-en="Rotate">旋轉</span><button data-o="rotR" title="向右轉（E）" data-en-title="Turn right (E)">⟳</button>
+  <button data-o="up" title="視角放平（R）" data-en-title="Look level (R)">▲</button><span data-en="Tilt">傾斜</span><button data-o="down" title="往下俯視（F）" data-en-title="Look down (F)">▼</button>
+  <button data-o="zin" title="拉近（Z）" data-en-title="Zoom in (Z)">＋</button><span data-en="Zoom">縮放</span><button data-o="zout" title="拉遠（X）" data-en-title="Zoom out (X)">－</button>
+  <button data-en="⌂ Reset view" data-en-title="Reset view (H)" id="home" style="grid-column:1/4;width:auto;height:40px;font-size:14px" title="回正視角（H）">⌂ 回正</button>
 </div>
 <div id="vbtns" hidden><button id="bUp">▲</button><button id="bDown">▼</button></div>
 <div id="pins" class="panel" hidden>
-  <h3>我的地點</h3>
-  <button id="pinCenter" style="width:100%">＋ 標記畫面中央</button>
-  <p>也可以在地圖上按右鍵（觸控板雙指點按）或手指長按，直接標記那個位置。</p>
+  <h3 data-en="My places">我的地點</h3>
+  <button data-en="＋ Pin the centre of the view" id="pinCenter" style="width:100%">＋ 標記畫面中央</button>
+  <p data-en="You can also right-click (two-finger click on a trackpad) or long-press the map to pin that spot.">也可以在地圖上按右鍵（觸控板雙指點按）或手指長按，直接標記那個位置。</p>
   <ul id="pinList"></ul>
 </div>
 <form id="pinDlg" class="panel" hidden autocomplete="off">
-  <b>幫這個地點取個名字</b>
+  <b data-en="Name this place">幫這個地點取個名字</b>
   <input id="pinName" type="text" enterkeyhint="done" maxlength="40">
-  <div class="row" style="display:flex;gap:8px;justify-content:flex-end"><button type="button" id="pinCancel">取消</button><button type="submit" style="background:var(--acc);color:#141414;font-weight:600">儲存</button></div>
+  <div class="row" style="display:flex;gap:8px;justify-content:flex-end"><button data-en="Cancel" type="button" id="pinCancel">取消</button><button data-en="Save" type="submit" style="background:var(--acc);color:#141414;font-weight:600">儲存</button></div>
 </form>
-<div id="toast" class="panel">載入地球中…</div>
+<div data-en="Loading the globe…" id="toast" class="panel">載入地球中…</div>
 
 <div id="settings" hidden>
   <div class="panel">
-    <h2>設定</h2>
-    <label>地圖資料來源</label>
+    <h2 data-en="Settings">設定</h2>
+    <label data-en="Map data">地圖資料來源</label>
     <div class="row" style="justify-content:flex-start;margin-top:4px">
-      <button id="srcOpen" type="button">開放資料（永久免費）</button>
-      <button id="srcGoogle" type="button">Google 真實感</button>
+      <button data-en="Open data (always free)" id="srcOpen" type="button">開放資料（永久免費）</button>
+      <button data-en="Google photorealistic" id="srcGoogle" type="button">Google 真實感</button>
     </div>
-    <p>開放資料：OpenStreetMap 建築拉高成白模型 + 衛星圖 + 地形，不用任何金鑰、沒有額度。Google 真實感：空拍重建的逼真 3D，要下面的金鑰（有免費額度）。</p>
-    <label>地面樣式（開放資料模式）</label>
+    <p data-en="Open data: OpenStreetMap buildings extruded as white models, plus satellite imagery and terrain. No keys, no quotas. Google photorealistic: lifelike 3D rebuilt from aerial photos; needs the keys below (free tier available).">開放資料：OpenStreetMap 建築拉高成白模型 + 衛星圖 + 地形，不用任何金鑰、沒有額度。Google 真實感：空拍重建的逼真 3D，要下面的金鑰（有免費額度）。</p>
+    <label data-en="Ground style (open data mode)">地面樣式（開放資料模式）</label>
     <div class="row" style="justify-content:flex-start;margin-top:4px">
-      <button id="gModel" type="button">模型風（街區、公園、河流）</button>
-      <button id="gSat" type="button">衛星照片</button>
+      <button data-en="Model (blocks, parks, rivers)" id="gModel" type="button">模型風（街區、公園、河流）</button>
+      <button data-en="Satellite photo" id="gSat" type="button">衛星照片</button>
     </div>
-    <label>畫質 / 效能</label>
+    <label data-en="Quality / performance">畫質 / 效能</label>
     <div class="row" style="justify-content:flex-start;margin-top:4px">
-      <button id="qLow" type="button">低（省電）</button>
-      <button id="qMed" type="button">中</button>
-      <button id="qHigh" type="button">高（吃 GPU）</button>
+      <button data-en="Low (saves battery)" id="qLow" type="button">低（省電）</button>
+      <button data-en="Medium" id="qMed" type="button">中</button>
+      <button data-en="High (GPU heavy)" id="qHigh" type="button">高（吃 GPU）</button>
     </div>
-    <p>低：0.75 倍解析度、30fps、只載入身邊的建築。中：1 倍解析度、30fps、建築載到約 18 公里遠。高：1.5 倍解析度、4x 抗鋸齒、60fps、建築載到約 28 公里遠。畫面靜止時三種都不會重畫。</p>
-    <label for="ionTok">Cesium ion token（Google 模式用，免費、不用信用卡）</label>
+    <p data-en="Low: 0.75× resolution, 30 fps, only nearby buildings. Medium: 1× resolution, 30 fps, buildings out to about 18 km. High: 1.5× resolution, 4× anti-aliasing, 60 fps, buildings out to about 28 km. None of them redraws while the view is still.">低：0.75 倍解析度、30fps、只載入身邊的建築。中：1 倍解析度、30fps、建築載到約 18 公里遠。高：1.5 倍解析度、4x 抗鋸齒、60fps、建築載到約 28 公里遠。畫面靜止時三種都不會重畫。</p>
+    <label data-en="Cesium ion token (for Google mode; free, no credit card)" for="ionTok">Cesium ion token（Google 模式用，免費、不用信用卡）</label>
     <input id="ionTok" type="text" placeholder="eyJhbGciOi…">
     <ol>
-      <li>到 <a href="https://ion.cesium.com/signup" target="_blank" rel="noopener">ion.cesium.com/signup</a> 註冊（Community 免費方案）</li>
-      <li>左側 Access Tokens → 複製 Default token 貼上</li>
-      <li>Asset Depot 搜尋「Google Photorealistic 3D Tiles」按 Add to my assets</li>
+      <li data-en-html="Sign up at <a href="https://ion.cesium.com/signup" target="_blank" rel="noopener">ion.cesium.com/signup</a> (free Community plan)">到 <a href="https://ion.cesium.com/signup" target="_blank" rel="noopener">ion.cesium.com/signup</a> 註冊（Community 免費方案）</li>
+      <li data-en="Access Tokens (left) → copy the Default token and paste it here">左側 Access Tokens → 複製 Default token 貼上</li>
+      <li data-en="Asset Depot → search “Google Photorealistic 3D Tiles” → Add to my assets">Asset Depot 搜尋「Google Photorealistic 3D Tiles」按 Add to my assets</li>
     </ol>
-    <label for="gKey">Google Maps API key（Google 模式選填）</label>
+    <label data-en="Google Maps API key (optional, Google mode)" for="gKey">Google Maps API key（Google 模式選填）</label>
     <input id="gKey" type="text" placeholder="AIza…">
-    <p>Google Cloud Console → 啟用「Map Tiles API」→ 建立 API 金鑰。需綁帳單，但每月前 1,000 次開啟免費。</p>
-    <label for="qual">Google 模式畫質：<span id="qualV"></span>（數字越小越清楚、越吃流量）</label>
+    <p data-en="Google Cloud Console → enable “Map Tiles API” → create an API key. Billing must be set up, but the first 1,000 loads each month are free.">Google Cloud Console → 啟用「Map Tiles API」→ 建立 API 金鑰。需綁帳單，但每月前 1,000 次開啟免費。</p>
+    <label data-en-html="Google mode detail: <span id="qualV"></span> (smaller = sharper, more data)" for="qual">Google 模式畫質：<span id="qualV"></span>（數字越小越清楚、越吃流量）</label>
     <input id="qual" type="range" min="4" max="40" step="2" style="width:100%">
-    <div class="row"><button id="sCancel">取消</button><button id="sSave" style="background:var(--acc);color:#141414;font-weight:600">儲存並重新載入</button></div>
+    <div class="row"><button data-en="Cancel" id="sCancel">取消</button><button data-en="Save and reload" id="sSave" style="background:var(--acc);color:#141414;font-weight:600">儲存並重新載入</button></div>
   </div>
 </div>
 
 <script>
+if (EN) {
+  document.querySelectorAll('[data-en]').forEach(e => e.textContent = e.dataset.en);
+  document.querySelectorAll('[data-en-html]').forEach(e => e.innerHTML = e.dataset.enHtml);
+  document.querySelectorAll('[data-en-title]').forEach(e => e.title = e.dataset.enTitle);
+  document.querySelectorAll('[data-en-ph]').forEach(e => e.placeholder = e.dataset.enPh);
+}
+</script>
+<script>
 if (typeof Cesium === 'undefined') {
-  document.getElementById('toast').textContent = '3D 引擎（CesiumJS）沒有載入成功。這個預覽視窗不能連網，請把檔案下載下來，用 Chrome 或 Safari 打開。';
+  document.getElementById('toast').textContent = T('3D 引擎（CesiumJS）沒有載入成功。這個預覽視窗不能連網，請把檔案下載下來，用 Chrome 或 Safari 打開。', 'The 3D engine (CesiumJS) didn\'t load. This preview may be offline: download the file and open it in Chrome or Safari.');
 } else {
 const C = Cesium;
 const store = {
@@ -251,11 +263,11 @@ async function loadWorld(){
     tileset.loadProgress.addEventListener(kick);
     initOpenLayers(false);          // kept in the background for places Google has no 3D for (mainland China)
     setInterval(updateHybrid, 700);
-    toast('地球就緒，飛往台北…', 1800);
+    toast(T('地球就緒，飛往台北…', 'Globe ready, flying to Taipei…'), 1800);
     setTimeout(()=>goTo(PLACES[0]), 900);
   } catch (e) {
     console.error(e);
-    toast('Google 3D 圖磚載入失敗：' + (e.message || e) + '。到 ⚙ 貼 token，或切回「開放資料」。');
+    toast(T('Google 3D 圖磚載入失敗：', 'Google 3D tiles failed to load: ') + (e.message || e) + T('。到 ⚙ 貼 token，或切回「開放資料」。', '. Paste a token under ⚙, or switch back to open data.'));
   }
 }
 
@@ -705,7 +717,7 @@ function updateBTiles(){
 }
 async function loadOpenWorld(){
   await initOpenLayers(true);
-  toast('地球就緒，飛往台北…', 1800);
+  toast(T('地球就緒，飛往台北…', 'Globe ready, flying to Taipei…'), 1800);
   setTimeout(()=>goTo(PLACES[0]), 900);
 }
 // Google Photorealistic 3D Tiles has no 3D city models in mainland China (only flat imagery).
@@ -731,7 +743,7 @@ function updateHybrid(){
   hybridOn = on;
   tileset.show = !on;
   scene.globe.show = on;
-  toast(on ? 'Google 在中國大陸沒有 3D 模型，這裡改用開放資料的建築' : '回到 Google 真實感 3D', 2500);
+  toast(on ? T('Google 在中國大陸沒有 3D 模型，這裡改用開放資料的建築', 'Google has no 3D models in mainland China; using open-data buildings here') : T('回到 Google 真實感 3D', 'Back to Google photorealistic 3D'), 2500);
   scene.requestRender();
 }
 async function initOpenLayers(showGlobe){
@@ -755,20 +767,20 @@ async function initOpenLayers(showGlobe){
   });
   ovReady = ovInit(); ovReady.catch(e => console.warn('overture init', e));
   try { OFM = (await (await fetch('https://tiles.openfreemap.org/planet')).json()).tiles[0]; }
-  catch (e) { toast('建築資料（OpenFreeMap）連不上，先只顯示地形。', 4000); }
+  catch (e) { toast(T('建築資料（OpenFreeMap）連不上，先只顯示地形。', 'Can\'t reach the building data (OpenFreeMap); showing terrain only.'), 4000); }
   setInterval(updateBTiles, 500);
 }
 
 // ---------- places & search ----------
 const PLACES = [
-  { n:'台北101', lon:121.5645, lat:25.0340, h:250, r:1400 },
-  { n:'象山', lon:121.5765, lat:25.0274, h:150, r:900 },
-  { n:'淡水河口', lon:121.4106, lat:25.1690, h:20, r:2500 },
-  { n:'東京', lon:139.7671, lat:35.6812, h:30, r:2000 },
-  { n:'紐約', lon:-74.0060, lat:40.7085, h:150, r:2500 },
-  { n:'巴黎', lon:2.2945, lat:48.8584, h:150, r:1500 },
-  { n:'大峽谷', lon:-112.1129, lat:36.1069, h:2100, r:6000 },
-  { n:'富士山', lon:138.7274, lat:35.3606, h:3200, r:9000 }
+  { n:T('台北101', 'Taipei 101'), lon:121.5645, lat:25.0340, h:250, r:1400 },
+  { n:T('象山', 'Elephant Mountain'), lon:121.5765, lat:25.0274, h:150, r:900 },
+  { n:T('淡水河口', 'Tamsui River mouth'), lon:121.4106, lat:25.1690, h:20, r:2500 },
+  { n:T('東京', 'Tokyo'), lon:139.7671, lat:35.6812, h:30, r:2000 },
+  { n:T('紐約', 'New York'), lon:-74.0060, lat:40.7085, h:150, r:2500 },
+  { n:T('巴黎', 'Paris'), lon:2.2945, lat:48.8584, h:150, r:1500 },
+  { n:T('大峽谷', 'Grand Canyon'), lon:-112.1129, lat:36.1069, h:2100, r:6000 },
+  { n:T('富士山', 'Mount Fuji'), lon:138.7274, lat:35.3606, h:3200, r:9000 }
 ];
 $('#chips').innerHTML = PLACES.map((p,i)=>`<button data-i="${i}">${p.n}</button>`).join('');
 $('#chips').addEventListener('click', e => { const b = e.target.closest('button'); if (b) goTo(PLACES[+b.dataset.i]); });
@@ -793,7 +805,7 @@ async function geocode(q){
   });
   // OpenStreetMap Nominatim: free, one request per search (no autocomplete), results cached
   if (geoCache.has(q)) return geoCache.get(q);
-  const url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=zh-TW,zh,en&q=' + encodeURIComponent(q);
+  const url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=' + (EN ? 'en' : 'zh-TW,zh,en') + '&q=' + encodeURIComponent(q);
   const js = await (await fetch(url)).json();
   const res = js.map(r => { const bb = r.boundingbox.map(Number);
     const span = Math.max(bb[1]-bb[0], (bb[3]-bb[2]) * Math.cos(bb[0]*Math.PI/180)) * 111000;
@@ -804,17 +816,17 @@ const resultsEl = $('#results');
 $('#searchRow').addEventListener('submit', async e => {
   e.preventDefault();
   const q = $('#q').value.trim(); if (!q) return;
-  resultsEl.innerHTML = '<li>搜尋中…</li>';
+  resultsEl.innerHTML = T('<li>搜尋中…</li>', '<li>Searching…</li>');
   try {
     const res = await geocode(q);
-    if (!res.length) { resultsEl.innerHTML = '<li>找不到</li>'; return; }
+    if (!res.length) { resultsEl.innerHTML = T('<li>找不到</li>', '<li>No results</li>'); return; }
     resultsEl.innerHTML = '';
     res.forEach(r => {
       const li = document.createElement('li'); li.textContent = r.name;
       li.onclick = () => { resultsEl.innerHTML = ''; $('#q').blur(); flyToResult(r); };
       resultsEl.appendChild(li);
     });
-  } catch (err) { resultsEl.innerHTML = ''; const li = document.createElement('li'); li.textContent = '搜尋失敗：' + (err.message || err); resultsEl.appendChild(li); }
+  } catch (err) { resultsEl.innerHTML = ''; const li = document.createElement('li'); li.textContent = T('搜尋失敗：', 'Search failed: ') + (err.message || err); resultsEl.appendChild(li); }
 });
 async function flyToResult(r){
   const carto = C.Cartographic.fromDegrees(r.lon, r.lat);
@@ -828,8 +840,12 @@ async function flyToResult(r){
 let mode = 'orbit';
 const P = { lon:0, lat:0, feet:0, vz:0, heading:0, pitch:0, ground:undefined, ready:false };
 const EYE = 1.7, R = 6378137;
-const HINTS = {
-  orbit: isTouch ? '單指拖曳：移動　雙指：縮放 / 旋轉 / 傾斜' : '觸控板：<b>按住拖</b> 平移　<b>雙指滑 / 捏合</b> 縮放　<b>Ctrl + 按住拖</b> 旋轉傾斜<br>鍵盤：<b>WASD</b> 平移　<b>Q / E</b> 旋轉　<b>R / F</b> 傾斜　<b>Z / X</b> 縮放<br><b>雙擊畫面</b> 拉近該處，或按右邊的按鈕，迷路按 <b>⌂ 回正</b>。按 <b>2</b> 走路、<b>3</b> 飛行<br><span style="opacity:.6">版本 v13</span>',
+const HINTS = EN ? {
+  orbit: isTouch ? 'Drag with one finger to move. Two fingers: zoom / rotate / tilt' : 'Trackpad: <b>click-drag</b> to pan, <b>two-finger scroll / pinch</b> to zoom, <b>Ctrl + drag</b> to rotate and tilt<br>Keyboard: <b>WASD</b> pan, <b>Q / E</b> rotate, <b>R / F</b> tilt, <b>Z / X</b> zoom<br><b>Double-click</b> to zoom in there, or use the buttons on the right. Lost? Press <b>⌂ Reset view</b>. Press <b>2</b> to walk, <b>3</b> to fly<br><span style="opacity:.6">v14</span>',
+  walk: isTouch ? 'Joystick (bottom left) to walk, drag anywhere else to look around' : '<b>WASD</b> walk, <b>two-finger scroll</b> or <b>arrow keys</b> to look<br><b>Click the view</b>, then just move to look around (<b>Esc</b> to release)<br><b>Shift</b> run, <b>Space</b> jump. <b>1</b> back to orbit, <b>3</b> fly',
+  fly: isTouch ? 'Joystick to move / turn, ▲▼ to climb and descend, drag to look' : '<b>WASD</b> move, <b>E / Q</b> up / down, <b>two-finger scroll</b> or <b>arrow keys</b> to look<br><b>Click the view</b>, then just move to look around (<b>Esc</b> to release)<br><b>Shift</b> boost; speed scales with altitude'
+} : {
+  orbit: isTouch ? '單指拖曳：移動　雙指：縮放 / 旋轉 / 傾斜' : '觸控板：<b>按住拖</b> 平移　<b>雙指滑 / 捏合</b> 縮放　<b>Ctrl + 按住拖</b> 旋轉傾斜<br>鍵盤：<b>WASD</b> 平移　<b>Q / E</b> 旋轉　<b>R / F</b> 傾斜　<b>Z / X</b> 縮放<br><b>雙擊畫面</b> 拉近該處，或按右邊的按鈕，迷路按 <b>⌂ 回正</b>。按 <b>2</b> 走路、<b>3</b> 飛行<br><span style="opacity:.6">版本 v14</span>',
   walk: isTouch ? '左下搖桿走路，畫面其他地方拖曳轉頭' : '<b>WASD</b> 走　<b>雙指滑</b> 或 <b>方向鍵</b> 轉頭<br><b>點一下畫面</b>後手指一滑就轉頭（<b>Esc</b> 放開）<br><b>Shift</b> 跑　<b>空白</b> 跳　按 <b>1</b> 回俯瞰、<b>3</b> 飛行',
   fly: isTouch ? '搖桿前進 / 轉向，▲▼ 升降，拖曳轉頭' : '<b>WASD</b> 移動　<b>E / Q</b> 升降　<b>雙指滑</b> 或 <b>方向鍵</b> 轉頭<br><b>點一下畫面</b>後手指一滑就轉頭（<b>Esc</b> 放開）<br><b>Shift</b> 加速，速度隨高度自動調整'
 };
@@ -872,10 +888,10 @@ function setMode(m){
     if (!target && scene.globe.show) target = scene.globe.pick(camera.getPickRay(mid), scene);
     if (!target && g !== undefined) target = C.Cartesian3.fromRadians(P.lon, P.lat, g);
   }
-  if (high && !target) { toast('先把畫面中央對準地面，再按走路', 2500); setMode('orbit'); return; }
+  if (high && !target) { toast(T('先把畫面中央對準地面，再按走路', 'Point the centre of the view at the ground first, then press Walk'), 2500); setMode('orbit'); return; }
   if (!target) { P.feet = g; P.pitch = 0; P.ready = true; return; }
   const tc = C.Cartographic.fromCartesian(target);
-  toast('降落中…', 1500);
+  toast(T('降落中…', 'Landing…'), 1500);
   camera.flyTo({
     destination: C.Cartesian3.fromRadians(tc.longitude, tc.latitude, tc.height + EYE),
     orientation: { heading: camera.heading, pitch: 0, roll: 0 },
@@ -960,7 +976,7 @@ function lookBackAtGround(){
   lastRescue = Date.now();
   const hgt = camera.positionCartographic.height;
   camera.flyTo({ destination: camera.positionWC, orientation: { heading: camera.heading, pitch: hgt > 3e5 ? -Math.PI/2 : -0.7, roll: 0 }, duration: 0.8 });
-  toast('畫面中央沒有地面，幫你轉回來了', 1600);
+  toast(T('畫面中央沒有地面，幫你轉回來了', 'No ground at the centre of the view, turned you back'), 1600);
 }
 function homeView(){
   const mid = new C.Cartesian2(scene.canvas.clientWidth/2, scene.canvas.clientHeight/2);
@@ -1116,12 +1132,12 @@ function drawPin(p){
 }
 function renderPinList(){
   const ul = $('#pinList'); ul.innerHTML = '';
-  if (!pins.length) { const li = document.createElement('li'); li.innerHTML = '<span style="color:var(--dim)">還沒有標記</span>'; ul.appendChild(li); return; }
+  if (!pins.length) { const li = document.createElement('li'); li.innerHTML = T('<span style="color:var(--dim)">還沒有標記</span>', '<span style="color:var(--dim)">No places yet</span>'); ul.appendChild(li); return; }
   for (const p of pins) {
     const li = document.createElement('li');
-    const sp = document.createElement('span'); sp.textContent = p.n; sp.title = '飛過去';
-    const go = document.createElement('button'); go.textContent = '前往';
-    const del = document.createElement('button'); del.textContent = '刪除';
+    const sp = document.createElement('span'); sp.textContent = p.n; sp.title = T('飛過去', 'Fly there');
+    const go = document.createElement('button'); go.textContent = T('前往', 'Go');
+    const del = document.createElement('button'); del.textContent = T('刪除', 'Delete');
     sp.onclick = go.onclick = () => { $('#pins').hidden = true; goTo({ lon: p.lon, lat: p.lat, h: p.h, r: 700 }); };
     del.onclick = () => { pins = pins.filter(q => q.id !== p.id); savePins(); viewer.entities.remove(pinEnts.get(p.id)); pinEnts.delete(p.id); renderPinList(); kick(); };
     li.append(sp, go, del); ul.appendChild(li);
@@ -1138,18 +1154,18 @@ let pendingPin = null;
 function askPin(x, y){
   if (!$('#pinDlg').hidden) return;
   const t = groundUnder(x, y);
-  if (!t) { toast('那裡沒有地面可以標記', 1800); return; }
+  if (!t) { toast(T('那裡沒有地面可以標記', 'No ground there to pin'), 1800); return; }
   const c = C.Cartographic.fromCartesian(t);
   pendingPin = { lon: C.Math.toDegrees(c.longitude), lat: C.Math.toDegrees(c.latitude), h: c.height };
-  $('#pinName').value = '地點 ' + (pins.length + 1);
+  $('#pinName').value = T('地點 ', 'Place ') + (pins.length + 1);
   $('#pinDlg').hidden = false; $('#pinName').focus(); $('#pinName').select();
 }
 $('#pinDlg').addEventListener('submit', e => {
   e.preventDefault();
   if (!pendingPin) return;
-  const p = { id: Date.now().toString(36), n: $('#pinName').value.trim() || '未命名', ...pendingPin };
+  const p = { id: Date.now().toString(36), n: $('#pinName').value.trim() || T('未命名', 'Untitled'), ...pendingPin };
   pins.push(p); savePins(); drawPin(p); renderPinList(); kick();
-  pendingPin = null; $('#pinDlg').hidden = true; toast('已標記：' + p.n, 1500);
+  pendingPin = null; $('#pinDlg').hidden = true; toast(T('已標記：', 'Pinned: ') + p.n, 1500);
 });
 $('#pinCancel').onclick = () => { pendingPin = null; $('#pinDlg').hidden = true; };
 $('#pinBtn').onclick = () => { $('#pins').hidden = !$('#pins').hidden; };
