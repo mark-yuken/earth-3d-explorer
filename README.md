@@ -4,7 +4,9 @@
 
 ### [▶ Open the live demo](https://mark-yuken.github.io/earth-3d-explorer/)
 
-<a href="https://mark-yuken.github.io/earth-3d-explorer/"><img src="docs/demo.webp" alt="Orbiting Taipei 101 in Earth 3D Explorer" width="809"></a>
+<a href="https://mark-yuken.github.io/earth-3d-explorer/"><img src="docs/demo.webp" alt="Flying over Taipei and Manhattan in Earth 3D Explorer" width="800"></a>
+
+<sub>Shown in the optional Google photorealistic mode (needs a free Cesium ion token). The default open-data mode needs no keys at all.</sub>
 
 [中文說明](#中文說明)
 
